@@ -1,0 +1,129 @@
+# Progress
+
+## Done (foundation pass, 2026-12-10, branch `refactor/foundation`, uncommitted)
+
+- Feature-folder structure (`src/app`, `src/features/*`, `src/shared/*`) with the `@/` alias; old plan documents, screenshot scripts and dead CSS removed.
+- Supabase CLI project: full schema as migrations (baseline reconstructed from code), `numeric(14,2)` money, per-transaction currency, and the `monthly_summary` / `record_ai_usage` / `ai_usage_calls_since` SQL functions. Verified on PGlite (Postgres compiled to WASM): migrations apply in order, the baseline re-runs cleanly, RLS isolates users, sums are exact, usage counts are atomic.
+- Typed Supabase client (`src/shared/types/database.ts`, hand-written in the generator's format until `npm run db:types` is run).
+- Data layer throws instead of swallowing errors, reads past the 1000-row cap page by page, and rounds on write.
+- `AppContext` on TanStack Query, with a load-error/retry state.
+- TanStack Router with real paths, lazy routes, a redirect for old `#page` links, and a `vercel.json` rewrite.
+- Exact money math everywhere amounts are summed; the Budgets page now uses the canonical budget rule.
+- AI layer on Vercel AI SDK 7 + Zod (structured capture output, free Gemini 3.5 Flash-Lite, `openrouter/free` fallback); `Deno.serve`; pinned npm imports. The finance context uses exact SQL totals.
+- Zod validation of AI responses on the client.
+- Vitest (unit tests, including a client/server budget-rule parity test), Playwright (end-to-end tests on the offline build), GitHub Actions CI. Lint is clean.
+
+## Done (audit pass, 2026-12-10)
+
+- Mutations no longer throw into callers that didn't catch: they toast and return `false`. Forms stay open on failure; PIN buttons no longer stick on "working".
+- Settings import writes through the data layer (no toast per row); clear/reset now report failures.
+- Capture review drops already-saved drafts after a partial failure, so a retry can't duplicate them.
+- Free-only AI: Gemini 3.5 Flash-Lite (free tier) + `openrouter/free`; the old OpenRouter default was a paid model. No temperature, low thinking level.
+- Income PIN now also hides income from the assistant; the AI context no longer carries the user id; provider errors aren't echoed to the browser.
+- Sign-out clears the query cache. Deleting a budget/category updates dependent cached rows, and the offline layer now clears `budgetId` like the cloud FK.
+- Shared `callEdgeFunction` client with tests; import-direction rules in ESLint.
+
+## Done (design Phase 0, 2026-12-10)
+
+- `DESIGN.md`: the design contract (direction, AA-verified palette, type and number rules, no emoji, banned defaults, review rubric, baseline scores).
+- `/lab` (dev only): Home prototyped as A Instrument, B Ledger and C Mix (recommended), light and dark, on real data.
+- `formatMoneyParts` (U+2212 minus, locale grouping, recessed units) and `categoryCodes` (two-letter category marks), both tested.
+- Pace now counts only spending inside the month's budgets; bills outside budgets are shown separately.
+
+## Done (design Phases 1–2, 2026-12-10)
+
+- Owner chose direction A "Instrument". `tokens.css` now holds the bone/graphite palette with signal orange (AA-checked on every surface), Tailwind's stock palette is switched off, radii are 4/6/12, motion is 120/180/240 ms.
+- `Money` is on `formatMoneyParts` (true minus, lakh grouping, no monospace, hero variant); a header eye hides every amount (`amountsHidden`).
+- Emoji gone everywhere: `CategoryMark` codes in lists, names only in selects, the emoji picker is removed from the category form.
+- Banned defaults removed: stat tiles (Stat is an unboxed readout), tinted icon squares, heading icons, sparkles, blue-accent text, red routine spending, page fade-ins and row cascades.
+- Home rebuilt as direction A: left-to-spend hero, pace dial (drag or arrow keys), In/Out/Net/Saved strip, segmented budget tracks, recent rows. The old KPI grid, SpendSpine, goals card and Home charts are gone (charts stay in Analytics, goals in Plans). `/lab` deleted.
+
+## Done (design Phase 3, 2026-12-10)
+
+- `AddSheet` replaces the full form for the + key and Home's Add: amount first on a keypad (or a physical keyboard), top-6 category chips by use, "log again" repeats built from history (no new data model), category remembered from the description. A typical entry is 3 taps; a repeat is 2. Fits a 390×844 screen without scrolling.
+- Undo instead of confirm for transactions: adding and deleting toast with Undo; the delete confirmation sheet is gone. Batch capture saves quietly and reports once.
+- Capture review: full raw SMS in mono, missing categories filled from history; the review sheet's private budget-window copy now uses `budgetInterval`.
+- `useFormatCurrency` keeps two decimals whenever there are paise (₹45.50, not ₹45.5), matching `<Money>`.
+
+## Done (design Phases 4–7, 2026-12-10)
+
+- Navigation: Home / Spend / + / Plan / Insights; the More sheet is gone. Mobile account sheet behind the avatar (Categories, Settings, theme, income lock, sign out); desktop sidebar has a key-styled Add (`n` shortcut) and Categories/Settings below a seam.
+- Assistant: the floating bubble is gone; "Ask Pace" is a sheet opened from Insights with contextual questions (`AssistantSheet`, same query cache and income-lock rule).
+- Insights rebuilt without Recharts: weekly check-in (current month) or month wrap (past months), In/Out/Kept, same-day comparison with last month, "Worth a look" notes (threshold-gated), six-month bars with direct labels that switch the month, ranked categories with deltas that open Spend filtered (`?category=&month=`).
+- Spend: day groups with day totals on hairlines, filtered total in the header, URL filters; all-time stats removed.
+- Plan: budgets as bullet bars with an orange "even pace" tick and ahead/on-pace copy; goals with the same tick and "save ₹X a month to make it".
+- Motion: sheet physics (360ms rise, drag to dismiss), hero number roll, new-row flash, month swap.
+- Retention: Home offers one-amount "Everyday spending" setup or copying last month's budgets when this month has none; a month-wrap link on days 1–5. No demo data.
+- Tests: `shared/lib/insights.test.ts` (8), e2e for quick budget and Insights → Spend filtering (11 e2e total).
+
+## Done (Phase 4–5 second pass, 2026-12-11)
+
+- Primitives: Segmented rebuilt with a sliding thumb (`--color-thumb` token, keyboard arrows move selection and focus, re-measures on resize); disabled primary/key buttons read as disabled; Sheet focuses its panel, not the first field; new `MonthStepper`; `PaceMeter`.
+- Spend: search + one Filters button (type, category, period, sort) with removable chips and Clear all; day groups; desktop row actions on hover; mobile Show more.
+- Plan: budget and goal rows open their editor; delete moved into the sheet; goal pace maths in `goalPace.ts` (tested).
+- Categories grouped Spending / Income / Either with usage counts; Settings on seamed sections with danger actions as text.
+- Layout: desktop header removed (eye in the sidebar); AddSheet chips use a colour bar instead of marks.
+- Tests: 48 unit, 13 e2e (new: Spend sort + chip reset, budget row → edit → delete).
+
+## Done (Phase 6–7 second pass, 2026-12-11)
+
+- Motion: sheets and toasts animate out (`usePresence`); drag-dismiss slides on from the finger and thins the backdrop; reopening mid-exit works; sheets keep their content while closing; budget bars grow by `scaleX`; Plan swaps months; theme changes cross-fade in a View Transition; reduced motion swaps travel for short fades. Framer Motion removed (toasts are CSS); dead keyframes deleted.
+- Pay cycle: `cycleStartDay` setting (migration `20261211120000_cycle_start_day.sql`, `database.ts`, both data layers, backup import), `shared/lib/cycle.ts` (tested), used by budgets, Home pace and chart labels, Insights, Plan, Spend presets and deep links, and the edge function (parity test across start days). Changing it re-keys monthly budgets.
+- Retention: first-run setup on Home; one budget-heading-over nudge; last week on Mondays/Tuesdays; Home recent rows open the editor; `useToday` so a PWA left open rolls over at midnight.
+- Cleanup: unused calendar hooks removed from `useData.ts`; `PaceMeter` moved to `shared/ui` and fixed to fill from the left.
+- Tests: 56 unit, 15 e2e (new: first run + payday re-key, Home row editor).
+
+## Done (phone pass, 2026-12-11)
+
+- Keyboard: sheets read the visual viewport (`useKeyboardInset`) and sit above the on-screen keyboard with the focused field scrolled into view; the transaction form no longer opens the keyboard on touch screens; sheets cap at `100dvh` minus a strip instead of `92vh`.
+- Add sheet fits a 360×640 phone without scrolling (compact sheet chrome, `short:`/`tiny:` variants, the category picker folded into the chip grid as "More…", hyphenated chip names). "Paste SMS" lives here now; the separate Quick add buttons on Home and Spend are gone.
+- Spend rows open the editor on tap (was: long-press to a separate action sheet, which is removed with `useLongPress`); the editor has Delete with Undo. Filter chips are one 36px tap target.
+- Redundant Cancel buttons removed from form sheets; duplicate Settings subtitle removed.
+- Touch feedback: themed tap highlight, pressed states on secondary/ghost buttons, no iOS text inflation in landscape.
+- Tests: 56 unit, 17 e2e (new: phone add/edit/delete/undo, paste to review).
+
+## Done (toggle + category icons, 2026-12-11)
+
+- `Segmented` `variant="tabs"` (sliding ink underline): Add sheet Expense/Income moved into the sheet header (`Sheet` `heading` prop), Plan's Budgets/Goals on a seam, transaction form, sign-in. The default switch is lighter (no border, hairline thumb, readable inactive labels).
+- Category icons: `shared/lib/categoryIcon.ts` (44 keys, name-based guessing, tested) + `shared/ui/CategoryIcon.tsx` (`CategoryIcon`, `CategoryGlyph`). Seeds store keys in `icon`; legacy emoji rows get an icon from their name; codes remain the fallback. Icon picker in the category form. Marks show icons on Home, Spend, Plan (budget rows now have marks), Insights, Categories; chips in the Add sheet, budget form and Spend filter show them too.
+- Add sheet: income amounts show `+` in the income colour; chips lost the coloured stripe (DESIGN.md ban #8). Plan's toolbar keeps "New budget" on the first row with the month stepper below on phones.
+- Tests: 60 unit, 17 e2e.
+- Follow-up: the boxed switch is gone everywhere. `Segmented`'s default is now `pills` (no track or box; the chosen label sits on a sliding `bg-ink/10` pill, sized to content); `--color-thumb` removed. Category icons are drawn in their category colour (`categoryTone`) inside a same-hue hairline outline, no fill; chips and pickers use the coloured glyph.
+
+## Done (history-based suggestions, 2026-12-11)
+
+No model, no new packages:
+- Add sheet:
+  - Typing a note offers matching past entries; tapping one fills the description and category, plus the amount if none is typed.
+  - A picked category with no amount offers its usual amounts.
+  - The hint beside the amount says what the entry leaves in its budget, or how far it takes it over; "Outside your budgets" otherwise.
+  - The hint warns about a likely duplicate (same amount that day) or a slipped zero.
+  - Chips and repeats are ranked by recency (half-life 60 and 30 days), so changed habits fade.
+- The category is guessed by words when there is no exact match ("uber to the office" goes to Transport). The full transaction form now does this too, without overriding a category the user picked.
+- Home: monthly bills and salary that are due (3+ months running, about 30 days apart, amounts within 10%) show with one-tap "Log it" (Undo toast). Overdue ones get the accent dot. Income is hidden while the PIN is locked.
+- Budget form and the first-run quick budget suggest a limit from the last 3 budgeting months' spend, rounded, with a one-tap "Use ₹X".
+- Tests: 73 unit (13 new), 17 e2e; driven in a phone browser on the sample data.
+
+## Next (design)
+
+1. Restyle the assistant's in-chat Recharts charts to match Insights (direct labels, no default tooltip).
+2. Weekly check-in as a notification (needs push or email; the PWA has neither yet).
+
+## Next (needs the owner)
+
+1. Commit, create the GitHub repo and push; CI runs on push.
+2. `npx supabase login` + `link`, `migration repair` for the first four migrations, `npm run db:push`, `npm run db:types` (README "Database"). With Docker available, `npx supabase db pull` to confirm the baseline matches production.
+3. `npm run functions:deploy` only after `db:push` has applied `20261211120000_cycle_start_day.sql` (the assistant now reads `settings.cycle_start_day` and fails without it), then try the assistant and Quick Capture against the real Gemini key.
+4. Redeploy the frontend on Vercel (new `vercel.json`).
+
+## Next (engineering)
+
+- Assistant: streaming replies, conversation memory, and charts via structured output instead of the `[CHART_DATA:]` tag.
+- AI eval set for `capture-parse` (golden inputs → expected drafts).
+- Decide the offline build's future (separate product vs. offline cache of the cloud app).
+
+## Decisions
+
+- Kept the React + Vite SPA (no Next.js) and Supabase/Postgres (pgvector later for AI). Kept the offline build for now.
+- Money: `numeric(14,2)` in the DB, integer cents in client math.
+- Code-based TanStack Router (no file-based codegen plugin).

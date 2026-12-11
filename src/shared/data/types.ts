@@ -1,0 +1,49 @@
+import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
+
+export const DEFAULT_CATEGORIES: Omit<Category, 'id'>[] = [
+    { name: 'Food & Dining', icon: 'food', color: '#f97316', type: 'expense' },
+    { name: 'Transport', icon: 'car', color: '#3b82f6', type: 'expense' },
+    { name: 'Shopping', icon: 'shopping', color: '#ec4899', type: 'expense' },
+    { name: 'Entertainment', icon: 'entertainment', color: '#8b5cf6', type: 'expense' },
+    { name: 'Health & Medical', icon: 'health', color: '#ef4444', type: 'expense' },
+    { name: 'Bills & Utilities', icon: 'utilities', color: '#eab308', type: 'expense' },
+    { name: 'Education', icon: 'education', color: '#06b6d4', type: 'expense' },
+    { name: 'Rent & Housing', icon: 'home', color: '#84cc16', type: 'expense' },
+    { name: 'Travel', icon: 'travel', color: '#14b8a6', type: 'expense' },
+    { name: 'Personal Care', icon: 'personal-care', color: '#f43f5e', type: 'expense' },
+    { name: 'Salary', icon: 'salary', color: '#22c55e', type: 'income' },
+    { name: 'Freelance', icon: 'freelance', color: '#10b981', type: 'income' },
+    { name: 'Investments', icon: 'investments', color: '#6366f1', type: 'income' },
+    { name: 'Gifts', icon: 'gifts', color: '#a855f7', type: 'both' },
+    { name: 'Other', icon: 'other', color: '#94a3b8', type: 'both' },
+];
+
+export const DEFAULT_SETTINGS: AppSettings = {
+    currency: 'INR',
+    currencySymbol: '₹',
+    theme: 'dark',
+    monthlyIncomeGoal: 50000,
+    incomePinEnabled: false,
+    incomePinHash: null,
+    cycleStartDay: 1,
+};
+
+export interface DataLayer {
+    initializeUserData(userId: string): Promise<void>;
+    getTransactions(userId: string): Promise<Transaction[]>;
+    saveTransaction(userId: string, transaction: Transaction): Promise<void>;
+    deleteTransaction(userId: string, id: string): Promise<void>;
+    getCategories(userId: string): Promise<Category[]>;
+    saveCategory(userId: string, category: Category): Promise<void>;
+    deleteCategory(userId: string, id: string): Promise<void>;
+    getBudgets(userId: string): Promise<Budget[]>;
+    saveBudget(userId: string, budget: Budget): Promise<void>;
+    deleteBudget(userId: string, id: string): Promise<void>;
+    getGoals(userId: string): Promise<Goal[]>;
+    saveGoal(userId: string, goal: Goal): Promise<void>;
+    deleteGoal(userId: string, id: string): Promise<void>;
+    getSettings(userId: string): Promise<AppSettings>;
+    saveSettings(userId: string, settings: AppSettings): Promise<void>;
+    clearAllUserData(userId: string): Promise<void>;
+    clearAllCategories(userId: string): Promise<void>;
+}
