@@ -1,6 +1,7 @@
 import { RouterProvider } from '@tanstack/react-router';
 import { AuthProvider, useAuth } from '@/shared/context/AuthContext';
 import { AppProvider } from '@/shared/context/AppContext';
+import { BackupProvider } from '@/shared/context/BackupContext';
 import { router } from '@/app/router';
 import { ToastContainer } from '@/app/Toast';
 import { AuthPage } from '@/features/auth/AuthPage';
@@ -45,10 +46,12 @@ function AppContent() {
 
   return (
     <AppProvider>
-      <RouterProvider router={router} />
-      <ToastContainer />
-      <UpdatePrompt />
-      <InstallPrompt />
+      <BackupProvider>
+        <RouterProvider router={router} />
+        <ToastContainer />
+        <UpdatePrompt />
+        <InstallPrompt />
+      </BackupProvider>
     </AppProvider>
   );
 }

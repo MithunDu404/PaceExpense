@@ -190,6 +190,58 @@ test('a recent entry on Home opens its editor', async ({ page }) => {
   await expect(editor).toHaveCount(0);
 });
 
+async function addEntry(page: import('@playwright/test').Page, amount: string, description: string) {
+  await page.goto('/transactions');
+  await page.getByRole('button', { name: 'Add Transaction' }).click();
+  await page.getByLabel(/^Amount/).fill(amount);
+  await page.getByLabel('Description').fill(description);
+  await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
+  await page.getByRole('button', { name: 'Add Expense' }).click();
+  await expect(page.getByRole('table', { name: 'Transactions' }).getByText(description)).toBeVisible();
+}
+
+test('a backup file restores the data it holds, and the restore can be undone', async ({ page }, testInfo) => {
+  await addEntry(page, '40', 'Kept in the backup');
+  await page.goto('/settings');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  const file = testInfo.outputPath('backup.json');
+  await (await download).saveAs(file);
+  await expect(page.getByText(/^Downloaded pace-backup-/)).toBeVisible();
+
+  await addEntry(page, '75', 'Added after the backup');
+  await page.goto('/settings');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Restore from a file' }).click();
+  await (await chooser).setFiles(file);
+  const sheet = page.getByRole('dialog', { name: 'Restore this backup?' });
+  await sheet.getByRole('button', { name: 'Replace with this backup' }).click();
+  await expect(page.getByText(/^Restored the backup from/)).toBeVisible();
+
+  await page.goto('/transactions');
+  const table = page.getByRole('table', { name: 'Transactions' });
+  await expect(table.getByText('Kept in the backup')).toBeVisible();
+  await expect(table.getByText('Added after the backup')).toHaveCount(0);
+
+  await page.goto('/settings');
+  await page.getByRole('list', { name: 'Snapshots on this device' }).getByRole('button', { name: /^Restore the copy/ }).first().click();
+  await page.getByRole('dialog', { name: 'Go back to this copy?' }).getByRole('button', { name: 'Restore this copy' }).click();
+  await expect(page.getByText(/^Restored the copy from/)).toBeVisible();
+  await page.goto('/transactions');
+  await expect(table.getByText('Added after the backup')).toBeVisible();
+});
+
+test('clearing all data keeps a copy that brings it back', async ({ page }) => {
+  await addEntry(page, '60', 'Survives a clear');
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Clear data' }).click();
+  await page.getByRole('dialog', { name: 'Clear all data?' }).getByRole('button', { name: 'Clear data' }).click();
+  await page.getByText('All data cleared.').locator('..').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText(/^Restored the copy from/)).toBeVisible();
+  await page.goto('/transactions');
+  await expect(page.getByRole('table', { name: 'Transactions' }).getByText('Survives a clear')).toBeVisible();
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
 

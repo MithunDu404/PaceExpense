@@ -3,7 +3,7 @@ import { roundMoney } from '@/shared/lib/money';
 import { clampStartDay } from '@/shared/lib/cycle';
 import type { Transaction, Category, Budget, AppSettings, Goal, TransactionType } from '@/shared/types';
 import type { Tables } from '@/shared/types/database';
-import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type DataLayer } from '@/shared/data/types';
+import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type DataLayer, type RestoreData } from '@/shared/data/types';
 
 export { DEFAULT_CATEGORIES };
 
@@ -340,6 +340,18 @@ export async function clearAllCategories(userId: string): Promise<void> {
     check('Clearing categories', error);
 }
 
+// Not atomic over the network: rows go in one at a time, in order, so budgets
+// keep their creation order. The caller snapshots first.
+export async function restoreUserData(userId: string, data: RestoreData): Promise<void> {
+    await clearAllUserData(userId);
+    await clearAllCategories(userId);
+    for (const c of data.categories) await saveCategory(userId, c);
+    for (const b of data.budgets) await saveBudget(userId, b);
+    for (const t of data.transactions) await saveTransaction(userId, t);
+    for (const g of data.goals) await saveGoal(userId, g);
+    await saveSettings(userId, data.settings);
+}
+
 const _dataLayerCheck: DataLayer = {
     initializeUserData,
     getTransactions,
@@ -358,5 +370,6 @@ const _dataLayerCheck: DataLayer = {
     saveSettings,
     clearAllUserData,
     clearAllCategories,
+    restoreUserData,
 };
 void _dataLayerCheck;

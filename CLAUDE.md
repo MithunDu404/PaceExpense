@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-npm run dev                  # vite dev server (5173); dev:offline for the Dexie build
-npm run build                # tsc -b && vite build; build:offline for the PWA
+npm run dev                  # the offline app (Dexie, PWA) on 5173; dev:cloud for Supabase
+npm run build                # tsc -b + offline PWA build into dist/; build:cloud → dist-cloud/
 npm run lint                 # eslint (whole repo); clean, keep it at zero
 npm run typecheck            # tsc -b (src only)
 npm run typecheck:functions  # deno check of the edge functions (via npx, nothing installed)
@@ -53,8 +53,10 @@ for `src/`.
   `features/` never import `app/`.
 - `src/shared/`: `ui/` primitives, `context/` providers, `data/` data layer, `lib/` (money,
   budgets, currency, supabase client), `hooks/`, `ai/` adapters, `types/`.
-- Build-mode aliases `@data-impl`, `@auth-impl`, `@ai-impl` (vite.config.ts and
-  tsconfig.app.json) swap Supabase for Dexie / local auth / AI stub in `--mode offline`.
+- The **offline build is the default** (single user, data in IndexedDB, no backend; the
+  owner runs it that way for now). Build-mode aliases `@data-impl`, `@auth-impl`, `@ai-impl`
+  (vite.config.ts and tsconfig.app.json) swap Supabase for Dexie / local auth / AI stub in
+  `--mode offline`; the cloud build (`dev:cloud`, `build:cloud`) must keep compiling.
 
 ### Data flow
 
@@ -65,11 +67,28 @@ for `src/`.
   first, then update the query cache (including dependent entities: deleting a budget clears
   `budgetId` on its transactions, deleting a category clears it on goals). They never throw:
   a failure shows an error toast and the mutation resolves to `false`, so callers only
-  decide whether to close their form. Bulk work (Settings import) calls the data layer
+  decide whether to close their form. Bulk work (restore and import) calls the data layer
   directly and refreshes once, so it doesn't toast per row. `loadError` drives the retry screen in `Layout`. Toasts live here too.
   Adding or deleting a transaction toasts with an **Undo** action (`Toast.action`) instead
   of asking first; batch callers pass `addTransaction(t, { quiet: true })` (and
   `saveBudget(b, { quiet: true })`) and report once.
+- `BackupContext` (`src/shared/context/BackupContext.tsx`, inside `AppProvider`) protects data
+  that lives only in this browser:
+  - It remembers the last backup (`localStorage` `pace-last-backup`: time plus a `fingerprint`
+    of the data) and works out `due` (`shared/lib/backup.ts`, tested): 5+ entries and never
+    backed up, or a week old and changed since. Home shows the reminder in the offline build.
+  - "Back up now" writes the automatic file if one is connected, opens the share sheet on
+    touch devices (so the file can go to Drive) and downloads otherwise.
+  - Automatic file (desktop Chromium, File System Access): the user picks a file once. Its
+    handle lives in the separate `pace_backups` Dexie database (`shared/data/backupStore.ts`),
+    and the file is rewritten 2 s after the data settles. After a reload the browser may need
+    an "Allow" (Home and Settings show it).
+  - Snapshots, in the same database: one a day, and one before every restore, import, clear
+    or reset; the last 10 are kept. Those actions toast **Undo**, which restores the snapshot.
+  - It calls `navigator.storage.persist()` once there is data.
+  - Restore either replaces everything through `DataLayer.restoreUserData` (local: one Dexie
+    transaction, ids kept, `createdAt` stamped in order) or merges (categories matched by
+    name, new ids). `validateBackup` reads v1 and v2 files.
   Categories, budgets and goals still confirm before deleting because their deletes cascade.
 - `src/shared/data/cloud.ts` holds every Supabase query and is the **only** place snake_case
   columns map to camelCase app types; `local.ts` is the Dexie twin behind the same

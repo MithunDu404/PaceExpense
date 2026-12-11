@@ -19,7 +19,7 @@ export default defineConfig({
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
   ],
   webServer: {
-    command: `npm run build:offline && npx vite preview --mode offline --port ${PORT} --strictPort`,
+    command: `npm run build && npx vite preview --mode offline --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,

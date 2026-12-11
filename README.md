@@ -201,8 +201,8 @@ Amounts are stored as `numeric(14,2)` in Postgres and summed in whole cents on t
 ### Prerequisites
 
 - Node.js 22 or newer
-- A Supabase project
-- Optional, for a local database: Docker Desktop
+- Nothing else for the default offline app (data stays in the browser)
+- For the cloud build only: a Supabase project, and optionally Docker Desktop for a local database
 
 ### 1. Clone the repository
 
@@ -217,9 +217,9 @@ cd PaceExpense
 npm install
 ```
 
-### 3. Configure environment variables
+### 3. Configure environment variables (cloud build only)
 
-Create a `.env` file in the project root:
+The offline app needs none. For `npm run dev:cloud`, create a `.env` file in the project root:
 
 ```env
 VITE_SUPABASE_URL=your_supabase_project_url
@@ -242,8 +242,8 @@ Open `http://localhost:5173` in your browser.
 
 | Command | What it does |
 |---|---|
-| `npm run dev` / `npm run dev:offline` | Dev server (cloud / offline build) |
-| `npm run build` / `npm run build:offline` | Type-check and production build |
+| `npm run dev` / `npm run dev:cloud` | Dev server (offline app, the default / Supabase build) |
+| `npm run build` / `npm run build:cloud` | Type-check and production build (`dist/` / `dist-cloud/`) |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript for the app |
 | `npm run typecheck:functions` | Deno type-check for the edge functions |

@@ -1,7 +1,7 @@
 import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
 import { roundMoney } from '@/shared/lib/money';
 import { clampStartDay } from '@/shared/lib/cycle';
-import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type DataLayer } from '@/shared/data/types';
+import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type DataLayer, type RestoreData } from '@/shared/data/types';
 import { localDb } from '@/shared/data/schema';
 
 export { DEFAULT_CATEGORIES };
@@ -278,6 +278,39 @@ export async function clearAllCategories(userId: string): Promise<void> {
     await localDb.categories.where('userId').equals(userId).delete();
 }
 
+// One transaction, so a failed restore leaves the old data untouched. Stamps
+// createdAt so rows keep their order: budgets resolve in creation order, and
+// same-day transactions list newest first.
+export async function restoreUserData(userId: string, data: RestoreData): Promise<void> {
+    const base = Date.now() - 1000 * 60 * 60 * 24;
+    const stamp = (i: number) => new Date(base + i).toISOString();
+    const n = data.transactions.length;
+    const tables = [localDb.transactions, localDb.categories, localDb.budgets, localDb.goals, localDb.settings];
+    await localDb.transaction('rw', tables, async () => {
+        for (const table of [localDb.transactions, localDb.categories, localDb.budgets, localDb.goals]) {
+            await table.where('userId').equals(userId).delete();
+        }
+        await localDb.categories.bulkPut(data.categories.map((c, i) => ({
+            id: c.id, userId, name: c.name, icon: c.icon ?? '', color: c.color, type: c.type, createdAt: stamp(i),
+        })));
+        await localDb.budgets.bulkPut(data.budgets.map((b, i) => ({
+            id: b.id, userId, name: b.name, categoryIds: b.categoryIds, amount: roundMoney(b.amount), month: b.month,
+            timelineType: b.timelineType, startDate: b.startDate ?? null, endDate: b.endDate ?? null, createdAt: stamp(i),
+        })));
+        await localDb.transactions.bulkPut(data.transactions.map((t, i) => ({
+            id: t.id, userId, amount: roundMoney(t.amount), type: t.type, categoryId: t.categoryId, description: t.description ?? '',
+            date: t.date, notes: t.notes ?? null, tags: t.tags ?? null, budgetId: t.budgetId ?? null, currency: t.currency ?? null,
+            createdAt: stamp(n - i),
+        })));
+        await localDb.goals.bulkPut(data.goals.map((g, i) => ({
+            id: g.id, userId, name: g.name, targetAmount: roundMoney(g.targetAmount), currentAmount: roundMoney(g.currentAmount),
+            deadline: g.deadline, categoryId: g.categoryId ?? null, status: g.status,
+            createdAt: g.createdAt || stamp(i), updatedAt: g.updatedAt || stamp(i),
+        })));
+        await saveSettings(userId, data.settings);
+    });
+}
+
 const _dataLayerCheck: DataLayer = {
     initializeUserData,
     getTransactions,
@@ -296,5 +329,6 @@ const _dataLayerCheck: DataLayer = {
     saveSettings,
     clearAllUserData,
     clearAllCategories,
+    restoreUserData,
 };
 void _dataLayerCheck;

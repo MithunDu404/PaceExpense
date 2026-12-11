@@ -6,14 +6,14 @@ Full architecture notes: `CLAUDE.md`. This file is the short version.
 
 ```bash
 npm ci                        # install (Node 22+)
-npm run dev                   # app on :5173 (needs VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)
-npm run dev:offline           # Dexie/PWA build, no backend needed
+npm run dev                   # offline app (Dexie/PWA, no backend) on :5173: the default
+npm run dev:cloud             # Supabase build (needs VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)
 npm run lint                  # must stay at zero errors
 npm run typecheck             # tsc -b (src only)
 npm run typecheck:functions   # deno check of supabase/functions (via npx)
 npm test                      # vitest unit tests
 npm run test:e2e              # playwright on the offline build (first run: npx playwright install chromium)
-npm run build && npm run build:offline
+npm run build && npm run build:cloud   # dist/ (offline PWA) and dist-cloud/
 ```
 
 ## Gotchas
@@ -27,5 +27,6 @@ npm run build && npm run build:offline
 - Schema changes go in a new file in `supabase/migrations/`; never edit an applied one.
 - Edge functions: pinned `npm:` imports; models named only in `supabase/functions/_shared/llm.ts` (defaults must stay free-tier). Deno rejects npm versions younger than 24 h.
 - New AI endpoints: call them through `src/shared/ai/edgeFunction.ts`.
-- The offline build swaps implementations via the `@data-impl` / `@auth-impl` / `@ai-impl` aliases; keep both sides compiling.
+- Backups/restore/snapshots live in `src/shared/context/BackupContext.tsx`; a new data-layer function must exist in both `cloud.ts` and `local.ts`.
+- The offline build (default) swaps implementations via the `@data-impl` / `@auth-impl` / `@ai-impl` aliases; keep both sides compiling.
 - Styling: follow `DESIGN.md` (contract + review rubric); semantic tokens from `src/styles/tokens.css` only; primitives from `src/shared/ui/`.

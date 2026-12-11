@@ -1,15 +1,11 @@
 import { useState, useEffect } from 'react';
-import {
-    RefreshCw, Download, Upload, LogOut, Trash2, Sun, Moon, Monitor, HardDrive,
-} from 'lucide-react';
+import { RefreshCw, LogOut, Trash2, Sun, Moon, Monitor } from 'lucide-react';
 import { useApp } from '@/shared/context/AppContext';
 import { useAuth } from '@/shared/context/AuthContext';
 import { useTheme, type ThemePreference } from '@/shared/context/ThemeContext';
-import type { AppSettings, Budget, Category, Transaction, Goal } from '@/shared/types';
-import {
-    clearAllUserData, clearAllCategories, initializeUserData,
-    saveCategory, saveTransaction, saveBudget, saveGoal, saveSettings,
-} from '@/shared/data/db';
+import { useBackup } from '@/shared/context/BackupContext';
+import type { AppSettings } from '@/shared/types';
+import { clearAllUserData, clearAllCategories, initializeUserData } from '@/shared/data/db';
 import { hashPin } from '@/shared/lib/security';
 import { CURRENCIES } from '@/shared/lib/currency';
 import { FEATURES } from '@/shared/lib/mode';
@@ -20,38 +16,7 @@ import { Segmented } from '@/shared/ui/Segmented';
 import { Sheet } from '@/shared/ui/Sheet';
 import { OfflineAppCard } from '@/features/settings/OfflineAppCard';
 import { CycleStartPicker } from '@/features/settings/CycleStartPicker';
-
-interface BackupShape {
-    transactions: Transaction[];
-    categories: Category[];
-    budgets: Budget[];
-    goals?: Goal[];
-    settings: Partial<AppSettings>;
-    version?: string;
-    exportDate?: string;
-}
-
-function validateBackup(data: unknown): { ok: true; value: BackupShape } | { ok: false; reason: string } {
-    if (typeof data !== 'object' || data === null) return { ok: false, reason: 'File is not a valid JSON object.' };
-    const d = data as Record<string, unknown>;
-    if (!Array.isArray(d.transactions)) return { ok: false, reason: 'Missing or invalid "transactions" array.' };
-    if (!Array.isArray(d.categories)) return { ok: false, reason: 'Missing or invalid "categories" array.' };
-    if (!Array.isArray(d.budgets)) return { ok: false, reason: 'Missing or invalid "budgets" array.' };
-    if (d.goals !== undefined && !Array.isArray(d.goals)) return { ok: false, reason: 'Invalid "goals" array.' };
-    if (typeof d.settings !== 'object' || d.settings === null) return { ok: false, reason: 'Missing or invalid "settings" object.' };
-    return {
-        ok: true,
-        value: {
-            transactions: d.transactions as Transaction[],
-            categories: d.categories as Category[],
-            budgets: d.budgets as Budget[],
-            goals: (Array.isArray(d.goals) ? d.goals : []) as Goal[],
-            settings: d.settings as Partial<AppSettings>,
-            version: typeof d.version === 'string' ? d.version : undefined,
-            exportDate: typeof d.exportDate === 'string' ? d.exportDate : undefined,
-        },
-    };
-}
+import { BackupSection } from '@/features/settings/BackupSection';
 
 function SettingsSection({ title, description, tone, children }: { title: string; description: string; tone?: 'danger'; children: React.ReactNode }) {
     return (
@@ -73,10 +38,9 @@ const themeOptions: { value: ThemePreference; label: string; icon: React.ReactNo
 
 export function SettingsPage() {
     const {
-        settings, updateSettings, addToast,
-        transactions, categories, budgets, goals,
-        refreshData,
+        settings, updateSettings, addToast, refreshData,
     } = useApp();
+    const { snapshot, restoreSnapshot } = useBackup();
     const { user, signOut } = useAuth();
     const { preference, setPreference } = useTheme();
     const [form, setForm] = useState<AppSettings>({ ...settings });
@@ -84,8 +48,6 @@ export function SettingsPage() {
     const [pinForm, setPinForm] = useState({ currentPin: '', newPin: '', confirmPin: '' });
     const [pinWorking, setPinWorking] = useState(false);
     const [confirmDialog, setConfirmDialog] = useState<null | 'clear' | 'reset'>(null);
-    const [importPreview, setImportPreview] = useState<BackupShape | null>(null);
-    const [importing, setImporting] = useState(false);
 
     useEffect(() => { setForm({ ...settings }); }, [settings]);
     const moneyChanged = form.currency !== settings.currency || form.monthlyIncomeGoal !== settings.monthlyIncomeGoal;
@@ -149,126 +111,14 @@ export function SettingsPage() {
         addToast('Income PIN disabled.', 'info');
     };
 
-    const handleExport = () => {
-        const data = {
-            transactions,
-            categories,
-            budgets,
-            goals,
-            settings,
-            exportDate: new Date().toISOString(),
-            version: '1.1',
-        };
-        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `pace-backup-${new Date().toISOString().split('T')[0]}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
-        addToast('Data exported successfully!');
-    };
-
-    const handleImportPick = () => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = '.json';
-        input.onchange = (e) => {
-            const file = (e.target as HTMLInputElement).files?.[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = (ev) => {
-                let parsed: unknown;
-                try {
-                    parsed = JSON.parse(ev.target?.result as string);
-                } catch {
-                    addToast('Invalid backup file: not valid JSON.', 'error');
-                    return;
-                }
-                const result = validateBackup(parsed);
-                if (!result.ok) {
-                    addToast(`Invalid backup file: ${result.reason}`, 'error');
-                    return;
-                }
-                setImportPreview(result.value);
-            };
-            reader.readAsText(file);
-        };
-        input.click();
-    };
-
-    const confirmImport = async () => {
-        if (!importPreview || !user) return;
-        setImporting(true);
-        try {
-            // Categories: skip any whose name already exists locally; build an
-            // old-id -> resolved-id map so transactions/budgets/goals can be remapped.
-            const existingByName = new Map(categories.map(c => [c.name.trim().toLowerCase(), c.id]));
-            const categoryIdMap = new Map<string, string>();
-            for (const cat of importPreview.categories) {
-                const key = cat.name.trim().toLowerCase();
-                const existingId = existingByName.get(key);
-                if (existingId) {
-                    categoryIdMap.set(cat.id, existingId);
-                } else {
-                    const newId = crypto.randomUUID();
-                    categoryIdMap.set(cat.id, newId);
-                    existingByName.set(key, newId);
-                    await saveCategory(user.id, { ...cat, id: newId });
-                }
-            }
-
-            for (const t of importPreview.transactions) {
-                const mappedCategoryId = categoryIdMap.get(t.categoryId) ?? t.categoryId;
-                await saveTransaction(user.id, { ...t, id: crypto.randomUUID(), categoryId: mappedCategoryId, budgetId: undefined });
-            }
-
-            for (const b of importPreview.budgets) {
-                const mappedCategoryIds = b.categoryIds.map(id => categoryIdMap.get(id) ?? id);
-                await saveBudget(user.id, { ...b, id: crypto.randomUUID(), categoryIds: mappedCategoryIds });
-            }
-
-            for (const g of (importPreview.goals ?? [])) {
-                const mappedCategoryId = g.categoryId ? (categoryIdMap.get(g.categoryId) ?? g.categoryId) : undefined;
-                await saveGoal(user.id, {
-                    ...g,
-                    id: crypto.randomUUID(),
-                    categoryId: mappedCategoryId,
-                });
-            }
-
-            if (importPreview.settings.currency && importPreview.settings.currencySymbol) {
-                await saveSettings(user.id, {
-                    ...settings,
-                    currency: importPreview.settings.currency,
-                    currencySymbol: importPreview.settings.currencySymbol,
-                    monthlyIncomeGoal: importPreview.settings.monthlyIncomeGoal ?? settings.monthlyIncomeGoal,
-                    // The backup's monthly budgets are keyed to its own month start.
-                    cycleStartDay: importPreview.settings.cycleStartDay ?? settings.cycleStartDay,
-                });
-            }
-
-            await refreshData();
-            const goalCount = importPreview.goals?.length ?? 0;
-            const goalSummary = goalCount > 0 ? `, ${goalCount} goals` : '';
-            addToast(`Imported ${importPreview.transactions.length} transactions, ${importPreview.categories.length} categories, ${importPreview.budgets.length} budgets${goalSummary}.`);
-            setImportPreview(null);
-        } catch (err) {
-            console.error('Import failed:', err);
-            await refreshData();
-            addToast(`Import failed partway through, some records may have been added. ${err instanceof Error ? err.message : String(err)}`, 'error');
-        } finally {
-            setImporting(false);
-        }
-    };
-
     const handleClearAll = async () => {
         if (!user) return;
         setWorking(true);
         try {
+            const before = await snapshot('before-clear');
             await clearAllUserData(user.id);
             await refreshData();
-            addToast('All data cleared.', 'info');
+            addToast('All data cleared.', 'info', before === null ? undefined : { label: 'Undo', run: () => void restoreSnapshot(before) });
         } catch (err) {
             console.error('Clear data failed:', err);
             addToast(`Could not clear data. ${err instanceof Error ? err.message : String(err)}`, 'error');
@@ -282,11 +132,12 @@ export function SettingsPage() {
         if (!user) return;
         setWorking(true);
         try {
+            const before = await snapshot('before-reset');
             await clearAllUserData(user.id);
             await clearAllCategories(user.id);
             await initializeUserData(user.id);
             await refreshData();
-            addToast('Reset to defaults!');
+            addToast('Reset to the default categories.', 'info', before === null ? undefined : { label: 'Undo', run: () => void restoreSnapshot(before) });
         } catch (err) {
             console.error('Reset failed:', err);
             await refreshData();
@@ -320,23 +171,23 @@ export function SettingsPage() {
         <div className="mx-auto max-w-[1120px] lg:px-4">
             <h1 className="mb-6 text-title-lg font-semibold text-ink">Settings</h1>
 
-            <SettingsSection title="Account" description={FEATURES.auth ? 'Your data syncs to your account.' : 'No account: entries live in this browser only. Export a backup before clearing browser data.'}>
-                <div className="flex items-center gap-3">
-                    <span className="w-10 h-10 rounded-full border border-line-strong flex items-center justify-center text-body font-semibold text-ink shrink-0">
-                        {FEATURES.auth ? initial : <HardDrive className="w-4 h-4 text-ink-dim" strokeWidth={1.5} />}
-                    </span>
-                    <span className="flex-1 min-w-0">
-                        <span className="block text-body text-ink truncate">{FEATURES.auth ? displayName : 'This device'}</span>
-                        <span className="block text-label text-ink-faint truncate">{FEATURES.auth ? user?.email : 'Offline, in this browser'}</span>
-                    </span>
-                    {FEATURES.auth && (
+            {FEATURES.auth && (
+                <SettingsSection title="Account" description="Your data syncs to your account.">
+                    <div className="flex items-center gap-3">
+                        <span className="w-10 h-10 rounded-full border border-line-strong flex items-center justify-center text-body font-semibold text-ink shrink-0">
+                            {initial}
+                        </span>
+                        <span className="flex-1 min-w-0">
+                            <span className="block text-body text-ink truncate">{displayName}</span>
+                            <span className="block text-label text-ink-faint truncate">{user?.email}</span>
+                        </span>
                         <Button variant="secondary" onClick={signOut}>
                             <LogOut className="w-4 h-4" strokeWidth={1.75} /> Sign out
                         </Button>
-                    )}
-                </div>
-                {FEATURES.auth && <div className="mt-4"><OfflineAppCard /></div>}
-            </SettingsSection>
+                    </div>
+                    <div className="mt-4"><OfflineAppCard /></div>
+                </SettingsSection>
+            )}
 
             <SettingsSection title="Appearance" description="Auto follows your device.">
                 <Segmented aria-label="Theme" value={preference} onChange={setPreference} options={themeOptions} />
@@ -396,23 +247,16 @@ export function SettingsPage() {
                 </div>
             </SettingsSection>
 
-            <SettingsSection title="Your data" description="A backup is one JSON file. Importing merges it into what's here.">
-                <p className="text-body text-ink-dim">
-                    <span className="num text-ink font-medium">{transactions.length}</span> entries ·{' '}
-                    <span className="num text-ink font-medium">{categories.length}</span> categories ·{' '}
-                    <span className="num text-ink font-medium">{budgets.length}</span> budgets
-                </p>
-                <div className="flex flex-wrap gap-2 mt-4">
-                    <Button variant="secondary" onClick={handleExport}>
-                        <Download className="w-4 h-4" strokeWidth={1.75} /> Export backup
-                    </Button>
-                    <Button variant="secondary" onClick={handleImportPick}>
-                        <Upload className="w-4 h-4" strokeWidth={1.75} /> Import backup
-                    </Button>
-                </div>
+            <SettingsSection
+                title="Backups"
+                description={FEATURES.cloudSync
+                    ? 'Your account keeps your data. A backup file is an extra copy you control.'
+                    : 'Everything lives in this browser. Keep a copy somewhere else, so a cleared browser or a lost phone can’t take it with it.'}
+            >
+                <BackupSection />
             </SettingsSection>
 
-            <SettingsSection title="Start over" description="Both ask first, and neither can be undone." tone="danger">
+            <SettingsSection title="Start over" description="Both ask first, and both can be undone from the toast or from Backups." tone="danger">
                 <div className="divide-y divide-line">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3">
                         <div>
@@ -438,12 +282,12 @@ export function SettingsPage() {
             </SettingsSection>
 
             <p className="pt-6 unit-label text-ink-faint">
-                Pace v2.0.4 · {FEATURES.auth ? 'Cloud sync' : 'Offline, IndexedDB'}
+                Pace v2.1.0 · {FEATURES.auth ? 'Cloud sync' : 'On this device'}
             </p>
 
             <Sheet isOpen={confirmDialog === 'clear'} onClose={() => setConfirmDialog(null)} title="Clear all data?">
                 <div className="p-5 space-y-4">
-                    <p className="text-ink-dim text-body">Every entry, budget and goal is deleted. Categories and settings stay. This can't be undone, so export a backup first if you might want them back.</p>
+                    <p className="text-ink-dim text-body">Every entry, budget and goal is deleted. Categories and settings stay. A copy is kept on this device first, so you can undo it.</p>
                     <div className="flex gap-2.5">
                         <Button variant="secondary" className="flex-1" onClick={() => setConfirmDialog(null)}>Keep everything</Button>
                         <Button variant="danger" className="flex-1" onClick={handleClearAll} loading={working}>Clear data</Button>
@@ -453,7 +297,7 @@ export function SettingsPage() {
 
             <Sheet isOpen={confirmDialog === 'reset'} onClose={() => setConfirmDialog(null)} title="Reset workspace?">
                 <div className="p-5 space-y-4">
-                    <p className="text-ink-dim text-body">All entries, budgets, goals and custom categories are deleted and the default categories come back. This can't be undone.</p>
+                    <p className="text-ink-dim text-body">All entries, budgets, goals and custom categories are deleted and the default categories come back. A copy is kept on this device first, so you can undo it.</p>
                     <div className="flex gap-2.5">
                         <Button variant="secondary" className="flex-1" onClick={() => setConfirmDialog(null)}>Keep everything</Button>
                         <Button variant="danger" className="flex-1" onClick={handleResetSampleData} loading={working}>Reset</Button>
@@ -461,28 +305,6 @@ export function SettingsPage() {
                 </div>
             </Sheet>
 
-            <Sheet isOpen={!!importPreview} onClose={() => setImportPreview(null)} title="Import backup?">
-                {importPreview && (
-                    <div className="p-5 space-y-4">
-                        <div className="border-l-2 border-line-strong pl-3 space-y-1.5 text-label">
-                            <p className="text-ink-dim"><span className="text-ink font-medium">{importPreview.transactions.length}</span> transactions — merged in</p>
-                            <p className="text-ink-dim"><span className="text-ink font-medium">{importPreview.categories.length}</span> categories — existing names skipped</p>
-                            <p className="text-ink-dim"><span className="text-ink font-medium">{importPreview.budgets.length}</span> budgets — merged in</p>
-                            {importPreview.goals && importPreview.goals.length > 0 && (
-                                <p className="text-ink-dim"><span className="text-ink font-medium">{importPreview.goals.length}</span> goals — merged in</p>
-                            )}
-                            {importPreview.settings.currency && (
-                                <p className="text-ink-dim">Currency, income goal and month start — replace current values</p>
-                            )}
-                        </div>
-                        <p className="text-ink-faint text-label">This can't be undone automatically — export a fresh backup first if you want a way back.</p>
-                        <div className="flex gap-2.5">
-                            <Button variant="secondary" className="flex-1" onClick={() => setImportPreview(null)}>Cancel</Button>
-                            <Button variant="primary" className="flex-1" onClick={confirmImport} loading={importing}>Import</Button>
-                        </div>
-                    </div>
-                )}
-            </Sheet>
         </div>
     );
 }

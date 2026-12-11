@@ -34,9 +34,9 @@ export default defineConfig(({ mode }) => {
         registerType: 'prompt',
         includeAssets: ['favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'maskable-512x512.png'],
         manifest: {
-          name: 'Pace – Offline Finance',
+          name: 'Pace',
           short_name: 'Pace',
-          description: 'Track spending and manage budgets offline with 100% on-device privacy.',
+          description: 'Spending, budgets and goals, kept on your device.',
           // Must match --color-canvas in src/styles/tokens.css (dark default),
           // otherwise the splash screen flashes a lighter panel before paint.
           theme_color: '#101214',
@@ -98,7 +98,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins,
     build: {
-      outDir: isOffline ? 'dist-offline' : 'dist',
+      outDir: isOffline ? 'dist' : 'dist-cloud',
       rollupOptions: {
         output: {
           manualChunks,

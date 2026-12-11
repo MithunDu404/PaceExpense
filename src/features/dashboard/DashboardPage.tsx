@@ -1,8 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { ChevronRight, Receipt } from 'lucide-react';
-import { format, parseISO } from 'date-fns';
+import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { useApp } from '@/shared/context/AppContext';
+import { useBackup } from '@/shared/context/BackupContext';
+import { FEATURES } from '@/shared/lib/mode';
 import { useToday } from '@/shared/hooks/useToday';
 import { periodEnd, periodLabel, shiftPeriod } from '@/shared/lib/cycle';
 import { lastWeekReview, notes } from '@/shared/lib/insights';
@@ -58,33 +60,68 @@ function Nudge({ onClick, attention, children }: { onClick: () => void; attentio
     );
 }
 
-/** A monthly bill or income that's due, with a one-tap log for its usual amount
- * (adding toasts with Undo, so a wrong tap costs nothing). */
-function DueNudge({ entry, masked, onLog }: { entry: DueEntry; masked: boolean; onLog: () => Promise<boolean> }) {
+/** A quiet line with one action on the right (Log it, Back up). */
+function ActionNudge({ attention, action, label, onAction, children }: {
+    attention?: boolean;
+    action: string;
+    label?: string;
+    onAction: () => Promise<unknown>;
+    children: ReactNode;
+}) {
     const [busy, setBusy] = useState(false);
-    const income = entry.type === 'income';
     return (
         <div className="flex items-center justify-between gap-3 py-2.5 border-b border-line">
             <span className="flex items-baseline gap-2.5 text-body text-ink-dim min-w-0">
-                {entry.overdue && <span className="h-1.5 w-1.5 shrink-0 rounded-[1px] bg-accent translate-y-[-2px]" aria-hidden="true" />}
-                <span>
-                    <span className="text-ink font-medium">{entry.description}</span>{' '}
-                    <Money amount={entry.amount} masked={masked} trimZero />{' '}
-                    {entry.overdue
-                        ? <>usually {income ? 'lands' : 'goes out'} by {format(entry.expected, 'd MMM')}. Not logged yet.</>
-                        : <>{income ? 'usually lands' : 'is due'} around {format(entry.expected, 'd MMM')}.</>}
-                </span>
+                {attention && <span className="h-1.5 w-1.5 shrink-0 rounded-[1px] bg-accent translate-y-[-2px]" aria-hidden="true" />}
+                <span>{children}</span>
             </span>
             <Button
                 variant="secondary"
                 size="sm"
                 loading={busy}
-                aria-label={`Log ${entry.description}`}
-                onClick={async () => { setBusy(true); await onLog(); setBusy(false); }}
+                aria-label={label}
+                onClick={async () => { setBusy(true); await onAction(); setBusy(false); }}
             >
-                Log it
+                {action}
             </Button>
         </div>
+    );
+}
+
+/** A monthly bill or income that's due, with a one-tap log for its usual amount
+ * (adding toasts with Undo, so a wrong tap costs nothing). */
+function DueNudge({ entry, masked, onLog }: { entry: DueEntry; masked: boolean; onLog: () => Promise<boolean> }) {
+    const income = entry.type === 'income';
+    return (
+        <ActionNudge attention={entry.overdue} action="Log it" label={`Log ${entry.description}`} onAction={onLog}>
+            <span className="text-ink font-medium">{entry.description}</span>{' '}
+            <Money amount={entry.amount} masked={masked} trimZero />{' '}
+            {entry.overdue
+                ? <>usually {income ? 'lands' : 'goes out'} by {format(entry.expected, 'd MMM')}. Not logged yet.</>
+                : <>{income ? 'usually lands' : 'is due'} around {format(entry.expected, 'd MMM')}.</>}
+        </ActionNudge>
+    );
+}
+
+/** Data that lives only in this browser should have a copy elsewhere. */
+function BackupNudge() {
+    const { due, last, autoFile, backUpNow, reconnectAutoFile } = useBackup();
+    const today = useToday();
+    if (autoFile?.state === 'needs-permission') {
+        return (
+            <ActionNudge attention action="Allow" label="Allow the automatic backup" onAction={reconnectAutoFile}>
+                <span className="text-ink font-medium">Automatic backup is paused</span> until you allow writing {autoFile.name}.
+            </ActionNudge>
+        );
+    }
+    if (!due) return null;
+    const days = last ? differenceInCalendarDays(today, parseISO(last.at)) : null;
+    return (
+        <ActionNudge attention={days === null || days >= 14} action="Back up" label="Back up now" onAction={backUpNow}>
+            {days === null
+                ? <><span className="text-ink font-medium">Nothing is backed up yet.</span> Your entries live only in this browser.</>
+                : <><span className="text-ink font-medium">Last backup {days} days ago.</span> Save a fresh copy.</>}
+        </ActionNudge>
     );
 }
 
@@ -158,6 +195,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
         () => dueRecurring(transactions, today).filter(d => d.type === 'expense' || !isIncomeLocked).slice(0, 2),
         [transactions, today, isIncomeLocked],
     );
+    const backup = useBackup();
+    const showBackup = !FEATURES.cloudSync && (backup.due || backup.autoFile?.state === 'needs-permission');
     const logDue = (d: DueEntry) => addTransaction({
         id: crypto.randomUUID(),
         type: d.type,
@@ -174,7 +213,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
             <div className="grid gap-12 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-16 lg:items-start">
                 <section aria-label="This month">
                     <Hero model={model} onPlan={() => onNavigate('budgets')} />
-                    {(attention || due.length > 0 || showWrap || showWeek) && (
+                    {(attention || due.length > 0 || showBackup || showWrap || showWeek) && (
                         <div className="mt-6 border-t border-line">
                             {attention?.kind === 'budget-projection' && (
                                 <Nudge attention onClick={() => onNavigate('budgets')}>
@@ -187,6 +226,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
                             {due.map(d => (
                                 <DueNudge key={`${d.type}|${d.categoryId}|${d.description}`} entry={d} masked={isIncomeLocked && d.type === 'income'} onLog={() => logDue(d)} />
                             ))}
+                            {showBackup && <BackupNudge />}
                             {showWrap && (
                                 <Nudge onClick={() => void navigate({ to: '/analytics', search: { month: lastMonth } })}>
                                     <span className="text-ink font-medium">{startDay === 1 ? periodLabel(lastMonth, 1, 'name') : 'Last cycle'} wrap:</span>{' '}

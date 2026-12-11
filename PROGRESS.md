@@ -90,6 +90,25 @@
 - Tests: 60 unit, 17 e2e.
 - Follow-up: the boxed switch is gone everywhere. `Segmented`'s default is now `pills` (no track or box; the chosen label sits on a sliding `bg-ink/10` pill, sized to content); `--color-thumb` removed. Category icons are drawn in their category colour (`categoryTone`) inside a same-hue hairline outline, no fill; chips and pickers use the coloured glyph.
 
+## Done (offline first + data safety, 2026-12-11)
+
+Direction: single user, mostly offline, AI later through the user's own API keys (OpenRouter, maybe Deepgram); Supabase parked.
+- `npm run dev` / `build` / `preview` are now the offline PWA (`dist/`); `dev:cloud` / `build:cloud` keep the Supabase build (`dist-cloud/`). Playwright and CI follow.
+- Backups (`BackupContext`, `shared/lib/backup.ts`, `shared/data/backupStore.ts`):
+  - "Back up now" shares the file on phones (to Drive, Files, or a chat with yourself) and downloads it on desktop.
+  - Desktop Chromium can keep an automatic backup file current after every change; put it in a synced Drive or OneDrive folder.
+  - Home reminds you when nothing is backed up or the last backup is a week old.
+- Restore from a file replaces everything (atomic in Dexie, ids kept) or adds to it. A copy is taken first, and the toast has Undo.
+- On-device snapshots: one a day, plus one before every restore, import, clear or reset (last 10 kept). Clear data and Reset can now be undone.
+- Asks the browser for persistent storage; Settings shows the storage state and size.
+- Settings: the Account section shows only with accounts; "Your data" became "Backups".
+- Tests: 80 unit, 19 e2e (backup → restore → undo, clear → undo).
+
+## Next (AI with own keys)
+
+1. A Settings field for the OpenRouter key (kept on the device); the finance chat and capture parsing call OpenRouter from the client, with the same prompts and Zod checks as the edge functions.
+2. Voice capture: the browser's built-in speech recognition (free) feeding the capture parser; Deepgram as an option.
+
 ## Done (history-based suggestions, 2026-12-11)
 
 No model, no new packages:

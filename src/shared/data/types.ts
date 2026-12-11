@@ -28,6 +28,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
     cycleStartDay: 1,
 };
 
+export interface RestoreData {
+    transactions: Transaction[];
+    categories: Category[];
+    budgets: Budget[];
+    goals: Goal[];
+    settings: AppSettings;
+}
+
 export interface DataLayer {
     initializeUserData(userId: string): Promise<void>;
     getTransactions(userId: string): Promise<Transaction[]>;
@@ -46,4 +54,6 @@ export interface DataLayer {
     saveSettings(userId: string, settings: AppSettings): Promise<void>;
     clearAllUserData(userId: string): Promise<void>;
     clearAllCategories(userId: string): Promise<void>;
+    /** Replaces everything the user has with this data, keeping its ids. */
+    restoreUserData(userId: string, data: RestoreData): Promise<void>;
 }
