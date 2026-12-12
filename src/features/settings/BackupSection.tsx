@@ -16,6 +16,7 @@ const REASONS: Record<SnapshotReason, string> = {
     'before-import': 'Before an import',
     'before-clear': 'Before clearing',
     'before-reset': 'Before a reset',
+    'before-tidy': 'Before a tidy-up',
 };
 
 function when(iso: string, today: Date): string {

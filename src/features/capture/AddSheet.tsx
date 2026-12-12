@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react';
-import { ChevronDown, ClipboardPaste, Delete } from 'lucide-react';
+import { Camera, ChevronDown, ClipboardPaste, Delete, Mic } from 'lucide-react';
 import { format } from 'date-fns';
 import type { Transaction } from '@/shared/types';
 import { useApp } from '@/shared/context/AppContext';
@@ -10,6 +10,9 @@ import { resolveTransactionBudget } from '@/shared/lib/budgets';
 import { niceAmount } from '@/shared/lib/patterns';
 import { cn } from '@/shared/lib/cn';
 import { Sheet } from '@/shared/ui/Sheet';
+import { useAiReady } from '@/shared/ai/aiConfig';
+import type { CaptureStart } from '@/features/capture/QuickCapture';
+import { pickFile, PHOTO_TYPES } from '@/shared/lib/pickFile';
 import { Button } from '@/shared/ui/Button';
 import { Segmented } from '@/shared/ui/Segmented';
 import { Input } from '@/shared/ui/Input';
@@ -22,7 +25,8 @@ interface AddSheetProps {
     isOpen: boolean;
     onClose: () => void;
     /** Switch to pasting a bank SMS or free text instead. */
-    onPaste: () => void;
+    /** Hands off to Tell Pace: voice, typed or pasted text, or a photo. */
+    onCapture: (start: CaptureStart) => void;
 }
 
 type Kind = Transaction['type'];
@@ -31,6 +35,7 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back'] as 
 
 const today = () => format(new Date(), 'yyyy-MM-dd');
 
+const toolClass = 'shrink-0 h-9 px-3 rounded-md border border-line text-label text-ink-dim whitespace-nowrap inline-flex items-center gap-1.5 hover:text-ink hover:bg-surface transition-colors';
 const shortcutClass = 'shrink-0 h-9 px-3 rounded-md border border-line text-label text-ink whitespace-nowrap hover:bg-surface transition-colors';
 
 /** Amount-first capture: type the amount, tap a category, save. It learns from
@@ -38,7 +43,8 @@ const shortcutClass = 'shrink-0 h-9 px-3 rounded-md border border-line text-labe
  * past entries like it, a picked category offers its usual amounts, a known
  * description picks its category, and a hint beside the amount says what the
  * entry does to its budget or flags a likely duplicate or slipped zero. */
-export function AddSheet({ isOpen, onClose, onPaste }: AddSheetProps) {
+export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
+    const ai = useAiReady();
     const { categories, transactions, budgets, settings, addTransaction } = useApp();
     const fmt = useFormatCurrency();
 
@@ -238,11 +244,19 @@ export function AddSheet({ isOpen, onClose, onPaste }: AddSheetProps) {
                         </div>
                     ) : (
                         <>
-                            <button
-                                type="button"
-                                onClick={onPaste}
-                                className="shrink-0 h-9 px-3 rounded-md border border-line text-label text-ink-dim whitespace-nowrap inline-flex items-center gap-1.5 hover:text-ink hover:bg-surface transition-colors"
-                            >
+                            {ai.voice && (
+                                <button type="button" onClick={() => onCapture({ mode: 'voice' })} className={toolClass}>
+                                    <Mic className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                                    Speak
+                                </button>
+                            )}
+                            {ai.own && (
+                                <button type="button" onClick={() => pickFile(PHOTO_TYPES, file => onCapture({ mode: 'photo', file }))} className={toolClass}>
+                                    <Camera className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                                    Photo
+                                </button>
+                            )}
+                            <button type="button" onClick={() => onCapture({ mode: 'text' })} className={toolClass}>
                                 <ClipboardPaste className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                                 Paste SMS
                             </button>

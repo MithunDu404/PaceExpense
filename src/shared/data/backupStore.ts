@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type { Backup } from '@/shared/lib/backup';
 
-export type SnapshotReason = 'daily' | 'before-restore' | 'before-import' | 'before-clear' | 'before-reset';
+export type SnapshotReason = 'daily' | 'before-restore' | 'before-import' | 'before-clear' | 'before-reset' | 'before-tidy';
 
 export interface Snapshot {
     id: number;

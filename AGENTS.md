@@ -26,7 +26,8 @@ npm run build && npm run build:cloud   # dist/ (offline PWA) and dist-cloud/
 - New DB field: migration + `src/shared/types/database.ts` (`npm run db:types`) + both mappers in `src/shared/data/cloud.ts` and `local.ts`.
 - Schema changes go in a new file in `supabase/migrations/`; never edit an applied one.
 - Edge functions: pinned `npm:` imports; models named only in `supabase/functions/_shared/llm.ts` (defaults must stay free-tier). Deno rejects npm versions younger than 24 h.
-- New AI endpoints: call them through `src/shared/ai/edgeFunction.ts`.
+- AI uses the owner's own keys from Settings: call models only through `completeJson` in `src/shared/ai/openrouter.ts`, gate UI on `useAiReady()`, and keep defaults free. Cloud-only endpoints go through `src/shared/ai/edgeFunction.ts` (it loads Supabase: never import it from offline code).
+- `src/features/capture/captureParse.ts` decides when the AI is skipped. If it might be wrong, it must return low confidence; add a test for every phrase you teach it.
 - Backups/restore/snapshots live in `src/shared/context/BackupContext.tsx`; a new data-layer function must exist in both `cloud.ts` and `local.ts`.
 - The offline build (default) swaps implementations via the `@data-impl` / `@auth-impl` / `@ai-impl` aliases; keep both sides compiling.
 - Styling: follow `DESIGN.md` (contract + review rubric); semantic tokens from `src/styles/tokens.css` only; primitives from `src/shared/ui/`.

@@ -1,11 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { MessageCircleQuestion } from 'lucide-react';
 import { useApp } from '@/shared/context/AppContext';
 import { useToday } from '@/shared/hooks/useToday';
 import { periodLabel, periodOf } from '@/shared/lib/cycle';
 import { useCategoryCodes } from '@/shared/hooks/useCategoryCodes';
-import { FEATURES } from '@/shared/lib/mode';
 import { localeForCurrency } from '@/shared/lib/currency';
 import { subtractMoney } from '@/shared/lib/money';
 import { cn } from '@/shared/lib/cn';
@@ -14,7 +13,7 @@ import { Stat } from '@/shared/ui/Stat';
 import { CategoryMark } from '@/shared/ui/CategoryMark';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { MonthStepper } from '@/shared/ui/MonthStepper';
-import { AssistantSheet } from '@/features/assistant/AssistantSheet';
+import { useAskPace } from '@/shared/context/AskContext';
 import {
     categoryRanks, monthBars, monthComparison, monthWrap, notes, prevMonth, weekCheckIn, type Note,
 } from '@/shared/lib/insights';
@@ -53,7 +52,7 @@ export function AnalyticsPage() {
     const monthName = (key: string, form: 'name' | 'short' = 'name') => periodLabel(key, startDay, form);
     const month = search.month && search.month <= thisMonth ? search.month : thisMonth;
     const isCurrent = month === thisMonth;
-    const [ask, setAsk] = useState<{ open: boolean; question: string | null }>({ open: false, question: null });
+    const ask = useAskPace();
 
     const setMonth = (next: string) => void navigate({ to: '/analytics', search: { month: next === thisMonth ? undefined : next } });
 
@@ -72,6 +71,7 @@ export function AnalyticsPage() {
     const nameOf = (id: string | null) => (id && categoryById.get(id)?.name) || 'Uncategorised';
 
     const questions = [
+        `Review ${monthName(month)} for me`,
         ranks[0] && `Why is ${nameOf(ranks[0].categoryId)} my biggest category in ${monthName(month)}?`,
         isCurrent ? 'Am I on track with my budgets this month?' : `How did ${monthName(month)} compare with the month before?`,
         'Where could I cut back next month?',
@@ -216,20 +216,20 @@ export function AnalyticsPage() {
                         )}
                     </Section>
 
-                    {FEATURES.ai && (
+                    {ask && (
                         <Section title="Ask Pace">
                             <div className="grid gap-2">
                                 {questions.map(q => (
                                     <button
                                         key={q}
-                                        onClick={() => setAsk({ open: true, question: q })}
+                                        onClick={() => ask(q)}
                                         className="flex items-center gap-3 text-left px-3 py-2.5 rounded-md border border-line text-body text-ink hover:bg-raised transition-colors"
                                     >
                                         <MessageCircleQuestion className="w-4 h-4 shrink-0 text-ink-faint" strokeWidth={1.5} />
                                         {q}
                                     </button>
                                 ))}
-                                <button onClick={() => setAsk({ open: true, question: null })} className="text-left px-3 py-2 text-label text-ink-dim underline underline-offset-4 decoration-line-strong hover:decoration-ink">
+                                <button onClick={() => ask()} className="text-left px-3 py-2 text-label text-ink-dim underline underline-offset-4 decoration-line-strong hover:decoration-ink">
                                     Ask something else
                                 </button>
                             </div>
@@ -238,14 +238,6 @@ export function AnalyticsPage() {
                 </div>
             </div>
 
-            {FEATURES.ai && (
-                <AssistantSheet
-                    isOpen={ask.open}
-                    question={ask.question}
-                    suggestions={questions}
-                    onClose={() => setAsk({ open: false, question: null })}
-                />
-            )}
         </div>
     );
 }

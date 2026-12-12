@@ -17,6 +17,7 @@ import { Sheet } from '@/shared/ui/Sheet';
 import { OfflineAppCard } from '@/features/settings/OfflineAppCard';
 import { CycleStartPicker } from '@/features/settings/CycleStartPicker';
 import { BackupSection } from '@/features/settings/BackupSection';
+import { AiSection } from '@/features/settings/AiSection';
 
 function SettingsSection({ title, description, tone, children }: { title: string; description: string; tone?: 'danger'; children: React.ReactNode }) {
     return (
@@ -245,6 +246,10 @@ export function SettingsPage() {
                         <Button variant="primary" onClick={handleEnablePin} loading={pinWorking}>Turn on PIN</Button>
                     )}
                 </div>
+            </SettingsSection>
+
+            <SettingsSection title="AI" description="Bring your own keys. Pace calls OpenRouter and Deepgram straight from this device.">
+                <AiSection />
             </SettingsSection>
 
             <SettingsSection

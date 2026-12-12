@@ -86,8 +86,7 @@ together; no `dark:` overrides in JSX.
 
 ## 6. Charts
 
-- Home and budget visuals are hand-built SVG (no Recharts on first load). Recharts is lazy and
-  themed, for Analytics only.
+- Every chart is hand-built (SVG or plain bars); there is no chart library.
 - One question per chart, one focal series in ink, the accent only for "now"/over states,
   comparison series in control/faint.
 - No dashed grid, no boxed legend, no default tooltip. Label directly. A dashed line means
@@ -179,8 +178,7 @@ Prototypes: **A Instrument 29 (chosen)**, B Ledger 27, C Mix 31.
 onto the tokens but keep their card layouts until Phase 5 (about 18 each).
 **After Phases 4–7:** Home 33 (motion 4), Insights 32 (direct-labelled bars, ranked
 categories with same-day deltas, notes that stay quiet below threshold), Spend 29 (day groups
-on seams), Plan 29 (bullet bars with a today tick, goal pace). Remaining deductions: the
-assistant's own Recharts charts are still library-styled, and dark-mode Plan totals sit in a
+on seams), Plan 29 (bullet bars with a today tick, goal pace). Remaining deduction: dark-mode Plan totals sit in a
 plain three-up readout.
 **After the Phase 4–5 second pass:** Spend 31 (filters behind one button with removable chips,
 sort, hover-only row actions on desktop), Plan 31 (row opens the editor, PaceMeter, month

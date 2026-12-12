@@ -13,12 +13,10 @@ export default defineConfig(({ mode }) => {
 
   const manualChunks: Record<string, string[]> = isOffline
     ? {
-        recharts: ['recharts'],
         tanstack: ['@tanstack/react-table', '@tanstack/react-query'],
         dexie: ['dexie'],
       }
     : {
-        recharts: ['recharts'],
         supabase: ['@supabase/supabase-js'],
         tanstack: ['@tanstack/react-table', '@tanstack/react-query'],
       };

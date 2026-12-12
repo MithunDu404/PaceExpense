@@ -1,86 +1,60 @@
 import { useMemo } from 'react';
-import {
-    BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-    PieChart, Pie, Cell, Legend,
-} from 'recharts';
-import type { CleanedMessage, ParsedChart } from '@/shared/types/chat';
-import { useChartMotion } from '@/shared/hooks/usePrefersReducedMotion';
+import type { ChatChart } from '@/shared/types/chat';
+import { Money } from '@/shared/ui/Money';
 
-const CHART_COLORS = [
-    'var(--color-income)',
-    'var(--color-accent)',
-    'var(--color-warn)',
-    'var(--color-expense)',
-];
+const CHART_TAG = /\[CHART_DATA:\s*(\{.*\})\s*\]/s;
 
-function parseMessageContent(rawText: string): CleanedMessage {
-    const chartRegex = /\[CHART_DATA:(.*?)\]/s;
-    const match = rawText.match(chartRegex);
-
-    if (match?.[1]) {
-        try {
-            const chart = JSON.parse(match[1]) as ParsedChart;
-            const textMessage = rawText.replace(chartRegex, '').trim();
-            return { textMessage, chart };
-        } catch (error) {
-            console.error('Failed parsing chart payload', error);
-        }
+/** The cloud function still sends its breakdown as a tag inside the text. */
+function liftChartTag(text: string): { text: string; chart: ChatChart | null } {
+    const tag = text.match(CHART_TAG);
+    if (!tag) return { text, chart: null };
+    try {
+        return { text: text.replace(CHART_TAG, '').trim(), chart: JSON.parse(tag[1]) as ChatChart };
+    } catch (err) {
+        console.warn('Unreadable chart in a reply', err);
+        return { text: text.replace(CHART_TAG, '').trim(), chart: null };
     }
-
-    return { textMessage: rawText, chart: null };
 }
 
-function ChartTooltip({ active, payload }: { active?: boolean; payload?: Array<{ value?: number; name?: string }> }) {
-    if (!active || !payload?.length) return null;
+/** Plain text with **bold** spans; the assistant is told not to use more markdown. */
+function Inline({ text }: { text: string }) {
     return (
-        <div className="rounded-md border border-line bg-raised px-3 py-2 text-micro shadow-raised">
-            <p className="text-ink font-semibold">{payload[0].name}</p>
-            <p className="text-ink-dim">{Number(payload[0].value ?? 0).toLocaleString()}</p>
-        </div>
+        <>
+            {text.split(/(\*\*[^*\n]+\*\*)/g).map((part, i) =>
+                part.startsWith('**') && part.endsWith('**') && part.length > 4
+                    ? <strong key={i} className="font-semibold text-ink">{part.slice(2, -2)}</strong>
+                    : part)}
+        </>
     );
 }
 
-export default function ChatBubbleContent({ rawText }: { rawText: string }) {
-    const chartMotion = useChartMotion();
-    const parsed = useMemo(() => parseMessageContent(rawText), [rawText]);
+function Breakdown({ data }: ChatChart) {
+    const max = Math.max(...data.map(d => d.value));
+    if (!(max > 0)) return null;
+    return (
+        <ul className="space-y-2.5 border-t border-line pt-3" aria-label="Breakdown">
+            {data.map((d, i) => (
+                <li key={`${d.name}-${i}`} className="space-y-1">
+                    <span className="flex items-baseline justify-between gap-3 text-label">
+                        <span className="min-w-0 truncate text-ink">{d.name}</span>
+                        <Money amount={d.value} trimZero className="text-ink-dim" />
+                    </span>
+                    <span className="block h-1.5 bg-well" aria-hidden="true">
+                        <span className="block h-full bg-ink" style={{ width: `${Math.max(0, d.value / max) * 100}%` }} />
+                    </span>
+                </li>
+            ))}
+        </ul>
+    );
+}
 
+export default function ChatBubbleContent({ rawText, chart }: { rawText: string; chart?: ChatChart | null }) {
+    const parsed = useMemo(() => liftChartTag(rawText), [rawText]);
+    const shown = chart ?? parsed.chart;
     return (
         <div className="space-y-3">
-            <p className="whitespace-pre-wrap text-sm leading-6">{parsed.textMessage}</p>
-
-            {parsed.chart && parsed.chart.data.length > 0 && (
-                <div className="rounded-md border border-line bg-canvas/40 p-3">
-                    <div className="h-44 w-full">
-                        <ResponsiveContainer width="100%" height="100%">
-                            {parsed.chart.type === 'pie' ? (
-                                <PieChart>
-                                    <Pie
-                                        data={parsed.chart.data}
-                                        dataKey="value"
-                                        nameKey="name"
-                                        innerRadius="58%"
-                                        outerRadius="86%"
-                                        paddingAngle={3}
-                                    >
-                                        {parsed.chart.data.map((entry, index) => (
-                                            <Cell key={`${entry.name}-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
-                                        ))}
-                                    </Pie>
-                                    <Tooltip content={<ChartTooltip />} />
-                                    <Legend wrapperStyle={{ fontSize: 12, color: 'var(--color-ink-dim)' }} />
-                                </PieChart>
-                            ) : (
-                                <BarChart data={parsed.chart.data}>
-                                    <XAxis dataKey="name" tick={{ fill: 'var(--color-ink-dim)', fontSize: 12 }} axisLine={false} tickLine={false} />
-                                    <YAxis tick={{ fill: 'var(--color-ink-faint)', fontSize: 12 }} axisLine={false} tickLine={false} />
-                                    <Tooltip content={<ChartTooltip />} />
-                                    <Bar {...chartMotion} dataKey="value" radius={[10, 10, 0, 0]} fill="var(--color-ink)" />
-                                </BarChart>
-                            )}
-                        </ResponsiveContainer>
-                    </div>
-                </div>
-            )}
+            <p className="whitespace-pre-wrap text-body leading-6"><Inline text={parsed.text} /></p>
+            {shown && shown.data.length > 0 && <Breakdown data={shown.data} />}
         </div>
     );
 }

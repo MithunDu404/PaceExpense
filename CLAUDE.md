@@ -39,7 +39,7 @@ auto-provided `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
 
 **Stack:** React 19, TypeScript (strict, with `noUnusedLocals` / `noUnusedParameters`),
 Tailwind CSS v4 via `@tailwindcss/vite`, Vite 7, TanStack Router (code-based routes),
-TanStack Query, Zod, TanStack Table, Recharts, date-fns for all date math. Imports use `@/`
+TanStack Query, Zod, TanStack Table, date-fns for all date math. Imports use `@/`
 for `src/`.
 
 ### Folder structure
@@ -113,14 +113,15 @@ Path-based routes: `/`, `/transactions`, `/analytics`, `/budgets`, `/goals`, `/c
 Navigation is Home / Spend / + / Plan / Insights (bottom bar on mobile, sidebar on desktop
 with Categories and Settings below); on mobile Categories, Settings, theme, income lock and
 sign-out live in the account sheet behind the header avatar. The header is mobile-only; on
-desktop the hide-amounts eye sits in the sidebar footer. `n` opens `AddSheet` anywhere.
+desktop the hide-amounts eye sits in the sidebar footer. `n` opens `AddSheet` and `/`
+opens Ask Pace anywhere.
 Spend filters (type, category, period, sort) sit behind one Filters button and show as removable
 chips. Transaction, budget, goal and category rows open their edit sheet on tap; delete lives in
 that sheet (pointer devices also get hover edit/delete on Spend rows). Form sheets have no
 Cancel button: the ×, Escape, the backdrop and a drag down already close them.
 `/transactions` takes `?category=&month=` and `/analytics` takes `?month=`, validated in
 `shared/lib/searchParams.ts` (Insights category rows deep-link into a filtered Spend). Pages are lazy (`lazyRouteComponent`) so
-Recharts/TanStack Table never load before the login screen paints. Old `/#page` links are
+TanStack Table never loads before the login screen paints. Old `/#page` links are
 rewritten by `migrateLegacyHashUrl` in `main.tsx`. `vercel.json` rewrites all paths to
 `index.html`.
 
@@ -176,14 +177,45 @@ days 1–5, and last week on Mondays and Tuesdays. Before the first entry Home s
 `FirstRun` (month start, one-amount budget, first expense; real data only, no demo rows).
 Pages open the Add sheet through `useOpenAddEntry()` (`shared/context/AddEntryContext`).
 
-### AI surfaces
+### AI with the user's own keys (default)
 
-Two Supabase Edge Functions (Deno) under `supabase/functions/`, called with the user's
-access token:
+The user enters an OpenRouter key and optionally a Deepgram key in Settings → AI. They live in
+`localStorage` `pace-ai` (`shared/ai/aiConfig.ts`), never in a backup or a log, and the browser
+calls both services directly. Gate UI on `useAiReady()` (`own`: there is a key; `text`: own key or
+the cloud functions; `voice`), not on `FEATURES.ai`.
+
+- `shared/ai/openrouter.ts` is the only client-side model call. Use `completeJson(schema, name,
+  opts)` (Zod, one repair retry, one retry when busy, typed `AiError`). Give schema fields a
+  `.default()` where you can: free models leave out empty ones. The default is `openrouter/free`; any default
+  must stay free. `AiError` lives in `shared/ai/errors.ts`: never import `edgeFunction.ts` from
+  code the offline build reaches, because it loads the Supabase client.
+- Voice (`shared/hooks/useVoice.ts`): Deepgram over its WebSocket (its REST API blocks browsers),
+  otherwise the browser's SpeechRecognition, restarted after each pause. `onInterrupted` must keep
+  what was heard when listening breaks off. `vercel.json` must keep `microphone=(self)`.
+- "Tell Pace" (`features/capture/QuickCapture.tsx`): text, voice, photo or bank CSV →
+  `aiCapture.ts` → `CaptureReviewSheet`. `captureParse.ts` (pure, tested) reads text first and is all
+  there is offline: when it is sure the model is skipped, so it must never be sure and wrong; if the
+  model fails, its reading is offered instead. `statement.ts` reads the CSV in code; the model sees only
+  descriptions, plus the first rows with long numbers blanked when the columns can't be guessed.
+- Ask Pace (`features/assistant/`): `context.ts` sends exact totals the app computed and runs the
+  model's lookups over every entry, so the model never adds up. `actions.ts` validates proposed
+  changes and applies them through `AppContext`, one card at a time, each with Undo; nothing is
+  written before the user taps Apply. Income is left out of everything while the PIN is locked.
+  Cards read the query cache, so several applied in a row see each other's changes. Messages said
+  while income was visible are hidden, and not sent, once it locks. `Layout` mounts the sheet lazily;
+  pages open it with `useAskPace()` (null when there is no AI).
+- Tidy up (`features/transactions/tidy.ts` + `TidySheet`): duplicates (never ticked by default: two equal fares can be real) and vague
+  names are found in code; `shared/ai/names.ts` suggests names. It takes a `before-tidy` snapshot first.
+- `e2e/ai.spec.ts` mocks OpenRouter, so it tests the app's side, not a model's quality.
+
+### AI surfaces (cloud build, parked)
+
+Used only when there is no own key. Two Supabase Edge Functions (Deno) under
+`supabase/functions/`, called with the user's access token:
 
 | Surface | Client | Function |
 |---|---|---|
-| Finance assistant chat ("Ask Pace") | `shared/ai/financeChat.ts` → `AssistantSheet` (opened from Insights) | `finance-chat` |
+| Finance assistant chat ("Ask Pace") | `shared/ai/financeChat.ts` → `AssistantSheet` | `finance-chat` |
 | Quick Capture text parsing ("Paste SMS" in the Add sheet) | `shared/ai/captureApi.ts` → `QuickCapture` → `CaptureReviewSheet` | `capture-parse` |
 
 - `_shared/llm.ts` is the only place a model or provider is named. It is built on the
@@ -195,7 +227,7 @@ access token:
   function body. Provider errors are logged server-side; clients get a generic message.
 - Both clients go through `shared/ai/edgeFunction.ts` (`callEdgeFunction`: auth, fetch,
   error-code mapping, Zod validation). Use it for any new endpoint.
-- When the income PIN is locked, the widget sends `hideIncome: true` and `finance-chat`
+- When the income PIN is locked, the sheet sends `hideIncome: true` and `finance-chat`
   strips every income figure with `withoutIncome()` before the model sees it. The context
   carries no user id.
 - Edge-function imports are pinned `npm:` specifiers (`npm:ai@x.y.z`); `Deno.serve`, not std.

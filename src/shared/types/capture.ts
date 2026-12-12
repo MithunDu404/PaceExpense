@@ -14,6 +14,8 @@ export interface DraftTransaction {
     confidence: DraftConfidence;
     source: DraftSource;
     sourceLine?: string;
+    /** From a bank statement, whose wording rarely matches what was typed by hand. */
+    statement?: boolean;
     isDuplicate?: boolean;
     /** Whether this draft is selected for import in the review sheet. */
     included: boolean;

@@ -69,7 +69,7 @@ const HIDE_AMOUNTS_KEY = 'pace-hide-amounts';
 
 const AppContext = createContext<AppContextType | null>(null);
 
-const queryKeys = {
+export const queryKeys = {
     seed: (userId: string | undefined) => ['seed', userId] as const,
     transactions: (userId: string | undefined) => ['transactions', userId] as const,
     categories: (userId: string | undefined) => ['categories', userId] as const,

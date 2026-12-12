@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
     House, ArrowLeftRight, Target, ChartNoAxesColumn, Tags, Settings, LogOut, Loader2,
-    LockKeyhole, LockKeyholeOpen, Plus, Sun, Moon, Monitor, AlertTriangle, Eye, EyeOff, type LucideIcon,
+    LockKeyhole, LockKeyholeOpen, Plus, Sun, Moon, Monitor, AlertTriangle, Eye, EyeOff, MessageCircle, type LucideIcon,
 } from 'lucide-react';
 import { NavLink } from '@/app/NavLink';
 import { useAuth } from '@/shared/context/AuthContext';
@@ -11,8 +11,10 @@ import { FEATURES } from '@/shared/lib/mode';
 import { cn } from '@/shared/lib/cn';
 import { IncomePinModal } from '@/features/settings/IncomePinModal';
 import { AddSheet } from '@/features/capture/AddSheet';
-import { QuickCapture } from '@/features/capture/QuickCapture';
+import { QuickCapture, type CaptureStart } from '@/features/capture/QuickCapture';
 import { AddEntryProvider } from '@/shared/context/AddEntryContext';
+import { AskProvider } from '@/shared/context/AskContext';
+import { useAiReady } from '@/shared/ai/aiConfig';
 import { Sheet } from '@/shared/ui/Sheet';
 import { Segmented } from '@/shared/ui/Segmented';
 import { PageSkeleton } from '@/shared/ui/Skeleton';
@@ -44,6 +46,9 @@ const themeOptions: { value: ThemePreference; label: string; icon: ReactNode }[]
     { value: 'dark', label: 'Dark', icon: <Moon className="w-3.5 h-3.5" /> },
 ];
 
+// Lazy: only needed once someone asks something.
+const AssistantSheet = lazy(() => import('@/features/assistant/AssistantSheet').then(m => ({ default: m.AssistantSheet })));
+
 function Wordmark() {
     return (
         <span className="flex items-center gap-2 text-body font-semibold tracking-[-0.01em] text-ink">
@@ -59,8 +64,11 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
     const [accountOpen, setAccountOpen] = useState(false);
     const [incomePinOpen, setIncomePinOpen] = useState(false);
     const [addOpen, setAddOpen] = useState(false);
-    const [pasteOpen, setPasteOpen] = useState(false);
+    const [capture, setCapture] = useState<CaptureStart | null>(null);
     const openAdd = useCallback(() => setAddOpen(true), []);
+    const [ask, setAsk] = useState<{ open: boolean; question: string | null; used: boolean }>({ open: false, question: null, used: false });
+    const openAsk = useCallback((question?: string) => setAsk({ open: true, question: question ?? null, used: true }), []);
+    const ai = useAiReady();
     const [lastPlansTab, setLastPlansTab] = useState<'budgets' | 'goals'>(currentPage === 'goals' ? 'goals' : 'budgets');
     const [trackedPage, setTrackedPage] = useState(currentPage);
     const { user, signOut } = useAuth();
@@ -74,17 +82,19 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
         if (currentPage === 'budgets' || currentPage === 'goals') setLastPlansTab(currentPage);
     }
 
-    // "n" opens the add sheet from anywhere on a keyboard, unless typing or a dialog is open.
+    // "n" opens the add sheet and "/" asks Pace, from anywhere on a keyboard,
+    // unless typing or a dialog is open.
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.key !== 'n' || e.metaKey || e.ctrlKey || e.altKey || isTyping(document.activeElement)) return;
+            if ((e.key !== 'n' && (e.key !== '/' || !ai.text)) || e.metaKey || e.ctrlKey || e.altKey || isTyping(document.activeElement)) return;
             if (document.querySelector('[role="dialog"]')) return;
             e.preventDefault();
-            setAddOpen(true);
+            if (e.key === 'n') setAddOpen(true);
+            else openAsk();
         };
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
-    }, []);
+    }, [openAsk, ai.text]);
 
     const displayName = user?.email?.split('@')[0] ?? 'You';
     const initial = displayName[0]?.toUpperCase() ?? 'Y';
@@ -133,6 +143,17 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                     <NavLink icon={Settings} label="Settings" active={currentPage === 'settings'} onClick={() => go('settings')} />
                 </nav>
                 <div className="mt-auto space-y-1 pt-4 border-t border-line">
+                    {ai.text && (
+                        <button
+                            type="button"
+                            onClick={() => openAsk()}
+                            className="w-full flex items-center gap-3 px-3 h-10 rounded-md text-body text-ink-dim hover:bg-raised hover:text-ink transition-colors"
+                        >
+                            <MessageCircle className="w-4 h-4" strokeWidth={1.5} />
+                            Ask Pace
+                            <kbd className="ml-auto unit-label text-ink-faint" aria-hidden="true">/</kbd>
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={toggleAmountsHidden}
@@ -164,6 +185,16 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                     <Wordmark />
                     <span className="flex-1" />
                     {isLoading && <Loader2 className="w-4 h-4 text-ink-faint animate-spin" aria-label="Loading data" />}
+                    {ai.text && (
+                        <button
+                            type="button"
+                            onClick={() => openAsk()}
+                            aria-label="Ask Pace"
+                            className="h-10 w-10 inline-flex items-center justify-center rounded-md text-ink-dim hover:text-ink hover:bg-raised transition-colors"
+                        >
+                            <MessageCircle className="w-5 h-5" strokeWidth={1.5} />
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={toggleAmountsHidden}
@@ -194,14 +225,21 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                     ) : isLoading ? (
                         <PageSkeleton stats={currentPage === 'dashboard' ? 4 : 3} />
                     ) : (
-                        <AddEntryProvider value={openAdd}>{children}</AddEntryProvider>
+                        <AddEntryProvider value={openAdd}>
+                            <AskProvider value={ai.text ? openAsk : null}>{children}</AskProvider>
+                        </AddEntryProvider>
                     )}
                 </main>
             </div>
 
             <IncomePinModal isOpen={incomePinOpen} onClose={() => setIncomePinOpen(false)} />
-            <AddSheet isOpen={addOpen} onClose={() => setAddOpen(false)} onPaste={() => { setAddOpen(false); setPasteOpen(true); }} />
-            <QuickCapture isOpen={pasteOpen} onClose={() => setPasteOpen(false)} />
+            <AddSheet isOpen={addOpen} onClose={() => setAddOpen(false)} onCapture={start => { setAddOpen(false); setCapture(start); }} />
+            <QuickCapture start={capture} onClose={() => setCapture(null)} />
+            {ai.text && ask.used && (
+                <Suspense fallback={null}>
+                    <AssistantSheet isOpen={ask.open} question={ask.question} onClose={() => setAsk(a => ({ ...a, open: false, question: null }))} />
+                </Suspense>
+            )}
 
             <nav aria-label="Bottom" className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-canvas/95 backdrop-blur border-t border-line grid grid-cols-5 items-center pt-1.5 safe-bottom">
                 {[primary[0], primary[1], null, primary[2], primary[3]].map(item => item ? (

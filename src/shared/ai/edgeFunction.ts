@@ -1,16 +1,9 @@
 import { z } from 'zod';
 import { supabase } from '@/shared/lib/supabase';
 
-export type AiErrorCode = 'unauthenticated' | 'rate_limited' | 'invalid_input' | 'refused' | 'provider_error' | 'network';
+import { AiError, type AiErrorCode } from '@/shared/ai/errors';
 
-export class AiError extends Error {
-    code: AiErrorCode;
-    constructor(message: string, code: AiErrorCode) {
-        super(message);
-        this.name = 'AiError';
-        this.code = code;
-    }
-}
+export { AiError, type AiErrorCode };
 
 const errorSchema = z.object({ error: z.string().optional(), code: z.string().optional() });
 const knownCodes = new Set<string>(['unauthenticated', 'rate_limited', 'invalid_input', 'refused', 'provider_error', 'network']);

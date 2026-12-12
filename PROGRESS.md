@@ -104,10 +104,20 @@ Direction: single user, mostly offline, AI later through the user's own API keys
 - Settings: the Account section shows only with accounts; "Your data" became "Backups".
 - Tests: 80 unit, 19 e2e (backup → restore → undo, clear → undo).
 
-## Next (AI with own keys)
+## Done (AI with own keys, 2026-12-12)
 
-1. A Settings field for the OpenRouter key (kept on the device); the finance chat and capture parsing call OpenRouter from the client, with the same prompts and Zod checks as the edge functions.
-2. Voice capture: the browser's built-in speech recognition (free) feeding the capture parser; Deepgram as an option.
+- Settings → AI: OpenRouter key, model and photo model, Deepgram key, voice language. Keys stay on the device.
+- Tell Pace: type, speak, paste an SMS, photograph a bill or import a bank CSV; everything goes to review before saving.
+- Ask Pace from any page (header, sidebar, `/`): exact answers, and changes as cards with Apply and Undo. "Plan it for me" on Plan and "Review <month> for me" on Insights use it.
+- Tidy up on Spend: exact copies, vague bank names and entries under Other; one Undo for all of it.
+- Offline code no longer imports the Supabase client. Recharts is gone (chat breakdowns are plain bars).
+- Second round: local parser rewritten (splits payments, "1.5k", "1,250.50", dates, bank SMS payees); card statements, "Debit/Credit" columns and "01 Dec, 2026" read correctly; voice survives pauses, drops and a closed sheet; Ask Pace can be stopped and retried and remembers its cards; review shows long imports as rows, adds what is ready, and has Undo; toasts moved off the page's buttons on desktop; native controls follow the Auto theme.
+- Not yet tried with real keys: model quality and the live Deepgram service. Voice is tested with a fake microphone and a simulated connection.
+
+## Next (AI)
+
+1. Try each feature with the owner's real keys; adjust prompts and pick a better free model if `openrouter/free` is uneven.
+2. PDF and Excel statements (needs a package; CSV only for now).
 
 ## Done (history-based suggestions, 2026-12-11)
 

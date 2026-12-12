@@ -1,90 +1,238 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Camera, FileSpreadsheet, Mic, Square } from 'lucide-react';
 import { useApp } from '@/shared/context/AppContext';
+import { useAiReady } from '@/shared/ai/aiConfig';
+import { useVoice } from '@/shared/hooks/useVoice';
+import { imageToDataUrl } from '@/shared/lib/image';
 import { parseCaptureTextLocally } from '@/features/capture/captureParse';
-import { parseCaptureTextRemote, CaptureError } from '@ai-impl';
-import { FEATURES } from '@/shared/lib/mode';
+import { captureFromImage, captureFromStatement, captureFromText } from '@/features/capture/aiCapture';
+import { parseCaptureTextRemote } from '@ai-impl';
 import type { DraftTransaction } from '@/shared/types/capture';
 import { CaptureReviewSheet } from '@/features/capture/CaptureReviewSheet';
 import { Sheet } from '@/shared/ui/Sheet';
 import { Button } from '@/shared/ui/Button';
 import { Textarea } from '@/shared/ui/Input';
+import { cn } from '@/shared/lib/cn';
+import { pickFile, PHOTO_TYPES, STATEMENT_TYPES } from '@/shared/lib/pickFile';
 
-/** Fast-path transaction entry: type or paste free text (or a bank/UPI SMS,
- * one or many lines) instead of filling the six-field form. A client-side
- * pass tries to resolve amount/date/category for free first — the AI parser
- * (capture-parse) only runs when that pass can't confidently resolve every
- * line on its own. Either way, nothing is saved until the review sheet is
- * confirmed. */
-export function QuickCapture({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-    const { categories, transactions, addToast } = useApp();
+export type CaptureStart =
+    | { mode: 'text' }
+    | { mode: 'voice' }
+    | { mode: 'photo'; file: File }
+    | { mode: 'statement'; file: File };
+
+const toolClass = 'shrink-0 h-9 px-3 rounded-md border border-line text-label text-ink-dim whitespace-nowrap inline-flex items-center gap-1.5 hover:text-ink hover:bg-surface transition-colors disabled:opacity-50 disabled:pointer-events-none';
+
+/** "Tell Pace": say it, type it, paste an SMS, snap a bill, or drop a bank
+ * statement, and get draft entries to check. The free local parser goes
+ * first; the AI (the user's OpenRouter key, or the cloud build's function)
+ * only runs when that isn't enough. Nothing is saved until the review. */
+export function QuickCapture({ start, onClose }: { start: CaptureStart | null; onClose: () => void }) {
+    const { categories, transactions, settings, addToast } = useApp();
+    const ai = useAiReady();
     const [text, setText] = useState('');
-    const [parsing, setParsing] = useState(false);
+    const [busy, setBusy] = useState<string | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    const [preview, setPreview] = useState<string | null>(null);
     const [reviewDrafts, setReviewDrafts] = useState<DraftTransaction[] | null>(null);
+    const abort = useRef<AbortController | null>(null);
 
-    const handleParse = async () => {
-        const trimmed = text.trim();
-        if (!trimmed || parsing) return;
+    const keyterms = useMemo(() => {
+        const counts = new Map<string, number>();
+        for (const t of transactions.slice(0, 400)) {
+            for (const w of t.description.split(/[^A-Za-z]+/)) if (w.length >= 4) counts.set(w.toLowerCase(), (counts.get(w.toLowerCase()) ?? 0) + 1);
+        }
+        const words = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([w]) => w);
+        return [...new Set([...categories.map(c => c.name), ...words])].slice(0, 30);
+    }, [transactions, categories]);
+    const voice = useVoice({ keyterms, onInterrupted: heard => setText(prev => [prev.trim(), heard].filter(Boolean).join('\n')) });
+    const listening = voice.state !== 'idle';
+    const ctx = { categories, transactions, settings };
 
-        const local = parseCaptureTextLocally(trimmed, { categories, transactions });
-        if (local.allHighConfidence) {
-            setReviewDrafts(local.drafts);
-            onClose();
-            setText('');
+    const finish = (drafts: DraftTransaction[], note?: string) => {
+        if (drafts.length === 0) {
+            setProblem(note ?? "Couldn't find a payment in that. Try saying the amount and what it was for.");
             return;
         }
+        setReviewDrafts(drafts);
+        setText('');
+        setPreview(null);
+        onClose();
+    };
 
-        if (!FEATURES.ai) {
-            if (local.drafts.length > 0) {
-                setReviewDrafts(local.drafts);
-                onClose();
-                setText('');
-            } else {
-                addToast("Couldn't find a transaction in that text — try adding it manually.", 'info');
-            }
-            return;
-        }
-
-        setParsing(true);
+    /** Runs one read; closing the sheet or starting another drops it. */
+    const run = async (label: string, read: (signal: AbortSignal) => Promise<void>) => {
+        abort.current?.abort();
+        const mine = new AbortController();
+        abort.current = mine;
+        setProblem(null);
+        setBusy(label);
         try {
-            const drafts = await parseCaptureTextRemote(trimmed);
-            if (drafts.length === 0) {
-                addToast("Couldn't find a transaction in that text — try adding it manually.", 'info');
-                return;
-            }
-            setReviewDrafts(drafts);
-            onClose();
-            setText('');
+            await read(mine.signal);
         } catch (err) {
-            const message = err instanceof CaptureError ? err.message : 'Could not parse that text right now.';
-            addToast(message, 'error');
+            if (!mine.signal.aborted) setProblem(err instanceof Error ? err.message : String(err));
         } finally {
-            setParsing(false);
+            if (abort.current === mine) setBusy(null);
         }
     };
+
+    const readText = async (raw: string) => {
+        const trimmed = raw.trim();
+        if (!trimmed || busy) return;
+        const local = parseCaptureTextLocally(trimmed, { categories, transactions });
+        if (local.allHighConfidence) return finish(local.drafts);
+        if (!ai.text) {
+            return finish(local.drafts, 'Pace could not read that on its own. Add an OpenRouter key in Settings for the AI to help, or type it as "lunch 250".');
+        }
+        await run('Reading…', async signal => {
+            let drafts: DraftTransaction[];
+            try {
+                drafts = ai.own ? await captureFromText(trimmed, ctx, signal) : await parseCaptureTextRemote(trimmed);
+            } catch (err) {
+                if (signal.aborted || local.drafts.length === 0) throw err;
+                addToast(`${err instanceof Error ? err.message : String(err)} Showing what Pace read on its own.`, 'info');
+                drafts = local.drafts;
+            }
+            if (!signal.aborted) finish(drafts);
+        });
+    };
+
+    const readPhoto = async (file: File) => {
+        if (!ai.own) {
+            setProblem('Reading photos needs your OpenRouter key (Settings → AI).');
+            return;
+        }
+        await run('Reading the photo…', async signal => {
+            const url = await imageToDataUrl(file);
+            if (signal.aborted) return;
+            setPreview(url);
+            finish(await captureFromImage(url, text, ctx, signal), "Couldn't find a payment in that image.");
+        });
+    };
+
+    const readStatement = (file: File) => run('Reading the statement…', async signal => {
+        const { drafts, skipped, problem: naming } = await captureFromStatement(file, ctx, {
+            useAi: ai.own,
+            signal,
+            onProgress: (done, total) => setBusy(`Naming entries, ${done} of ${total}…`),
+        });
+        if (signal.aborted) return;
+        const notes = [
+            skipped > 0 && `${skipped} rows without a date or amount were skipped.`,
+            naming && `Some names are still the bank's: ${naming}`,
+        ].filter(Boolean);
+        if (notes.length > 0) addToast(notes.join(' '), 'info');
+        finish(drafts);
+    });
+
+    const toggleVoice = async () => {
+        if (!listening) {
+            setProblem(null);
+            await voice.start();
+            return;
+        }
+        const said = await voice.stop();
+        if (!said) return;
+        const combined = [text.trim(), said].filter(Boolean).join('\n');
+        setText(combined);
+        await readText(combined);
+    };
+
+    // Open in the mode the user chose: listening, or already reading a file.
+    const [started, setStarted] = useState<CaptureStart | null>(null);
+    if (start !== started) {
+        setStarted(start);
+        if (start) {
+            setProblem(null);
+            setPreview(null);
+        }
+    }
+    const kickoff = useRef<CaptureStart | null>(null);
+    useEffect(() => {
+        if (!start || kickoff.current === start) return;
+        kickoff.current = start;
+        if (start.mode === 'voice') void voice.start();
+        if (start.mode === 'photo') void readPhoto(start.file);
+        if (start.mode === 'statement') void readStatement(start.file);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per opening
+    }, [start]);
+
+    const close = () => {
+        abort.current?.abort();
+        voice.cancel();
+        setBusy(null);
+        onClose();
+    };
+
+    const shown = listening ? [text.trim(), voice.text].filter(Boolean).join('\n') : text;
+    const error = problem ?? voice.error;
 
     return (
         <>
             <Sheet
-                isOpen={isOpen}
-                onClose={() => { if (!parsing) onClose(); }}
-                title="Paste a message"
+                isOpen={start !== null}
+                onClose={close}
+                title="Tell Pace"
                 footer={
-                    <Button type="button" variant="primary" onClick={handleParse} loading={parsing} disabled={!text.trim()} className="w-full">
-                        {parsing ? 'Reading…' : 'Read it'}
-                    </Button>
+                    listening ? (
+                        <Button type="button" variant="primary" onClick={() => void toggleVoice()} loading={voice.state === 'stopping'} className="w-full">
+                            <Square className="w-3.5 h-3.5" strokeWidth={2} /> Done
+                        </Button>
+                    ) : (
+                        <Button type="button" variant="primary" onClick={() => void readText(text)} loading={!!busy} disabled={!text.trim()} className="w-full">
+                            {busy ?? 'Read it'}
+                        </Button>
+                    )
                 }
             >
-                <div className="px-5 py-4 space-y-2">
+                <div className="px-5 py-4 space-y-3">
                     <p className="text-label text-ink-faint">
-                        A bank or UPI SMS, or plain words like &ldquo;chai 40 yesterday&rdquo;. Several lines add several entries; you check them before anything is saved.
+                        Say or type it like you would to a friend: &ldquo;lunch 250, auto 80 yesterday&rdquo;. Paste bank SMS, snap a bill, or add a statement. You check everything before it&rsquo;s saved.
                     </p>
-                    <Textarea
-                        aria-label="Message"
-                        rows={5}
-                        value={text}
-                        onChange={(e) => setText(e.target.value)}
-                        placeholder={'Rs.500 debited for Swiggy on 12-08-26\nchai 40 yesterday'}
-                    />
+                    <div className="relative">
+                        <Textarea
+                            aria-label="Message"
+                            rows={4}
+                            value={shown}
+                            readOnly={listening}
+                            onChange={(e) => setText(e.target.value)}
+                            onPaste={e => {
+                                const image = [...e.clipboardData.files].find(f => f.type.startsWith('image/'));
+                                if (!image || busy || listening) return;
+                                e.preventDefault();
+                                void readPhoto(image);
+                            }}
+                            placeholder={'chai 40, petrol 500 yesterday\nRs.500 debited for Swiggy on 12-08-26'}
+                        />
+                        {listening && (
+                            <span className="absolute right-3 bottom-3 flex items-center gap-2 unit-label text-ink-dim" role="status">
+                                <span className="h-1.5 w-1.5 rounded-[1px] bg-accent" aria-hidden="true" />
+                                {voice.state === 'starting' ? 'Starting' : voice.state === 'stopping' ? 'Finishing' : 'Listening'}
+                            </span>
+                        )}
+                    </div>
+
+                    {preview && <img src={preview} alt="The photo being read" className="max-h-40 rounded-md border border-line object-contain" />}
+
+                    <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => void toggleVoice()} disabled={!ai.voice || !!busy || voice.state === 'stopping'} className={cn(toolClass, listening && 'border-ink text-ink')} aria-pressed={listening}>
+                            <Mic className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                            {listening ? 'Stop' : 'Speak'}
+                        </button>
+                        <button type="button" onClick={() => pickFile(PHOTO_TYPES, f => void readPhoto(f))} disabled={!!busy || listening} className={toolClass}>
+                            <Camera className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                            Photo
+                        </button>
+                        <button type="button" onClick={() => pickFile(STATEMENT_TYPES, f => void readStatement(f))} disabled={!!busy || listening} className={toolClass}>
+                            <FileSpreadsheet className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                            Statement (CSV)
+                        </button>
+                    </div>
+
+                    {error && <p className="text-label text-danger-ink" role="alert">{error}</p>}
+                    {!ai.own && !error && (
+                        <p className="text-label text-ink-faint">Photos, and anything Pace can&rsquo;t read by itself, need your OpenRouter key in Settings.</p>
+                    )}
                 </div>
             </Sheet>
 

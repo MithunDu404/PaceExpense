@@ -21,12 +21,3 @@ export function usePrefersReducedMotion() {
 
     return prefersReduced;
 }
-
-/** Chart animation props: snappy by default, off entirely when motion is reduced. */
-export function useChartMotion(duration = 600) {
-    const prefersReduced = usePrefersReducedMotion();
-    return {
-        isAnimationActive: !prefersReduced,
-        animationDuration: prefersReduced ? 0 : duration,
-    };
-}

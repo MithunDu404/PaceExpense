@@ -52,6 +52,16 @@ The transactions area is where you add and manage your financial activity. You c
 
 This is the core data-entry surface of the app.
 
+### AI with your own keys
+
+Optional. Add an [OpenRouter](https://openrouter.ai/keys) key in Settings (free models work) and you can:
+
+- Say, type or paste what you spent, photograph a bill, or import a bank statement (CSV)
+- Ask Pace questions, have it plan your month, or tell it to add and change things; nothing is saved until you tap Apply
+- Tidy up duplicates and bank-style names
+
+A Deepgram key is optional, for sharper voice input. Keys stay in your browser, and each feature sends only what it needs to the service you chose.
+
 ### Categories
 
 Categories help organize your transactions into meaningful groups such as food, rent, travel, and salary. The app supports custom categories for both income and expenses, so the financial breakdown stays personal to your usage.
@@ -130,10 +140,10 @@ The experience is optimized for both desktop review and mobile day-to-day use.
 | Routing | TanStack Router (type-safe, path-based, lazy routes) |
 | Server state | TanStack Query |
 | Validation | Zod (AI responses on the client and the server) |
-| Charts / tables | Recharts, TanStack Table |
+| Tables | TanStack Table |
 | Database | Supabase Postgres with Row Level Security, schema as migrations |
 | Auth | Supabase Auth |
-| AI | Supabase Edge Functions (Deno) + Vercel AI SDK: Gemini primary, OpenRouter fallback |
+| AI | OpenRouter and Deepgram from the browser with your own keys; the cloud build can also use Supabase Edge Functions (Vercel AI SDK) |
 | Offline variant | Dexie (IndexedDB) + vite-plugin-pwa |
 | Tests | Vitest (unit), Playwright (end-to-end) |
 | CI | GitHub Actions |

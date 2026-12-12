@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ClipboardPaste, Trash2 } from 'lucide-react';
-import { parseISO, differenceInCalendarDays, isWithinInterval } from 'date-fns';
+import { AlertTriangle, ChevronDown, ClipboardPaste, Trash2 } from 'lucide-react';
+import { format, parseISO, differenceInCalendarDays, isWithinInterval } from 'date-fns';
 import { useApp } from '@/shared/context/AppContext';
+import { useAuth } from '@/shared/context/AuthContext';
+import { deleteTransaction } from '@/shared/data/db';
 import type { Budget, Transaction } from '@/shared/types';
 import type { DraftTransaction } from '@/shared/types/capture';
 import { normalizeWords } from '@/features/capture/captureParse';
 import { categoryForDescription } from '@/shared/lib/categoryGuess';
 import { budgetInterval, resolveTransactionBudget } from '@/shared/lib/budgets';
+import { toMinor } from '@/shared/lib/money';
+import { cn } from '@/shared/lib/cn';
+import { Money } from '@/shared/ui/Money';
 import { Sheet } from '@/shared/ui/Sheet';
 import { Field } from '@/shared/ui/Field';
 import { Input, Select } from '@/shared/ui/Input';
@@ -22,36 +27,27 @@ interface CaptureReviewSheetProps {
     initialDrafts: DraftTransaction[];
 }
 
-/** Same amount, ±1 day, and at least one shared description word — the
- * normal failure mode for bulk SMS paste is re-pasting an overlapping
- * range, so this errs toward flagging rather than missing a repeat. */
-function detectDuplicate(draft: DraftTransaction, transactions: Transaction[]): boolean {
-    let draftDate: Date;
-    try {
-        draftDate = parseISO(draft.date);
-    } catch {
-        return false;
+/** Drafts that look already logged: same direction and amount within a day,
+ * sharing a word of the description. A statement's wording never matches what
+ * was typed by hand, so there the amount and day are enough. Each logged entry
+ * accounts for one draft only, so two equal fares with one logged flag one. */
+function alreadyLogged(drafts: DraftTransaction[], transactions: Transaction[]): Set<string> {
+    const taken = new Set<string>();
+    const found = new Set<string>();
+    for (const draft of drafts) {
+        const day = parseISO(draft.date);
+        const words = new Set(normalizeWords(draft.description));
+        const match = transactions.find((t) => {
+            if (taken.has(t.id) || t.type !== draft.type || toMinor(t.amount) !== toMinor(draft.amount)) return false;
+            if (Math.abs(differenceInCalendarDays(parseISO(t.date), day)) > 1) return false;
+            const own = normalizeWords(t.description);
+            return !!draft.statement || words.size === 0 || own.length === 0 || own.some((w) => words.has(w));
+        });
+        if (!match) continue;
+        taken.add(match.id);
+        found.add(draft.key);
     }
-    const draftWords = new Set(normalizeWords(draft.description));
-
-    return transactions.some((t) => {
-        if (t.type !== draft.type) return false;
-        if (Math.abs(t.amount - draft.amount) > 0.01) return false;
-        let existingDate: Date;
-        try {
-            existingDate = parseISO(t.date);
-        } catch {
-            return false;
-        }
-        if (Math.abs(differenceInCalendarDays(existingDate, draftDate)) > 1) return false;
-
-        const existingWords = new Set(normalizeWords(t.description));
-        if (draftWords.size === 0 || existingWords.size === 0) return true;
-        for (const word of draftWords) {
-            if (existingWords.has(word)) return true;
-        }
-        return false;
-    });
+    return found;
 }
 
 /** Budgets whose active window (monthly or custom range) covers the given
@@ -62,16 +58,25 @@ function activeBudgetsForDate(budgets: Budget[], date: string, startDay: number)
     return budgets.filter((b) => isWithinInterval(day, budgetInterval(b, startDay)));
 }
 
+/** Up to this many drafts show as full forms; more start as one-line rows. */
+const OPEN_FORMS = 3;
+
+const isReady = (d: DraftTransaction) => d.amount > 0 && !!d.categoryId && !!d.description.trim() && !!d.date;
+
 export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureReviewSheetProps) {
-    const { categories, budgets, transactions, addTransaction, addToast, settings } = useApp();
+    const { categories, budgets, transactions, addTransaction, addToast, refreshData, settings } = useApp();
+    const { user } = useAuth();
     const startDay = settings.cycleStartDay;
     const [drafts, setDrafts] = useState<DraftTransaction[]>([]);
     const [saving, setSaving] = useState(false);
+    const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
 
     useEffect(() => {
         if (!isOpen) return;
+        const logged = alreadyLogged(initialDrafts, transactions);
+        setOpened(new Set(initialDrafts.length <= OPEN_FORMS ? initialDrafts.map((d) => d.key) : []));
         setDrafts(initialDrafts.map((draft) => {
-            const isDuplicate = detectDuplicate(draft, transactions);
+            const isDuplicate = logged.has(draft.key);
             const categoryId = draft.categoryId ?? categoryForDescription(transactions, draft.type, draft.description) ?? null;
             return { ...draft, categoryId, isDuplicate, included: !isDuplicate };
         }));
@@ -89,14 +94,32 @@ export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureRe
     };
 
     const includedDrafts = drafts.filter((d) => d.included);
-    const readyCount = includedDrafts.filter((d) => d.amount > 0 && d.categoryId && d.description.trim()).length;
-    const canConfirm = includedDrafts.length > 0 && readyCount === includedDrafts.length;
+    const readyDrafts = includedDrafts.filter(isReady);
+    const unfinished = includedDrafts.length - readyDrafts.length;
+
+    const toggle = (key: string) => setOpened((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(key)) next.add(key);
+        return next;
+    });
+
+    const undo = async (ids: string[]) => {
+        if (!user) return;
+        try {
+            for (const id of ids) await deleteTransaction(user.id, id);
+            addToast(`Removed ${ids.length} transaction${ids.length === 1 ? '' : 's'}`, 'info');
+        } catch (err) {
+            addToast(`Couldn't undo everything: ${err instanceof Error ? err.message : String(err)}`, 'error');
+        } finally {
+            await refreshData();
+        }
+    };
 
     const handleConfirm = async () => {
-        if (!canConfirm || saving) return;
+        if (readyDrafts.length === 0 || saving) return;
         setSaving(true);
-        let saved = 0;
-        for (const draft of includedDrafts) {
+        const savedIds = new Map<string, string>();
+        for (const draft of readyDrafts) {
             const transaction: Transaction = {
                 id: crypto.randomUUID(),
                 type: draft.type,
@@ -107,17 +130,22 @@ export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureRe
                 budgetId: draft.budgetId || undefined,
             };
             if (!(await addTransaction(transaction, { quiet: true }))) break;
-            saved++;
+            savedIds.set(draft.key, transaction.id);
         }
         setSaving(false);
+        const saved = savedIds.size;
+        if (saved > 0) {
+            addToast(`Added ${saved} transaction${saved === 1 ? '' : 's'}`, 'success', { label: 'Undo', run: () => void undo([...savedIds.values()]) });
+        }
         if (saved === includedDrafts.length) {
-            addToast(`Added ${saved} transaction${saved === 1 ? '' : 's'}`);
             onClose();
             return;
         }
-        // Drop the drafts that did save so retrying cannot duplicate them.
-        const savedKeys = new Set(includedDrafts.slice(0, saved).map((d) => d.key));
-        setDrafts((prev) => prev.filter((d) => !savedKeys.has(d.key)));
+        // Drop the drafts that did save so saving again cannot duplicate them,
+        // and open what still needs something.
+        const left = drafts.filter((d) => !savedIds.has(d.key));
+        setDrafts(left);
+        setOpened(new Set(left.filter((d) => d.included && !isReady(d)).slice(0, OPEN_FORMS).map((d) => d.key)));
     };
 
     return (
@@ -126,16 +154,21 @@ export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureRe
             onClose={onClose}
             title={drafts.length ? `Review ${drafts.length} transaction${drafts.length === 1 ? '' : 's'}` : 'Review'}
             footer={
-                <div className="flex gap-3">
+                <div className="space-y-2">
+                    {unfinished > 0 && (
+                        <p className="text-label text-ink-dim" role="status">
+                            {unfinished === 1 ? '1 entry still needs' : `${unfinished} entries still need`} a category, amount, date or name{readyDrafts.length > 0 ? '; the rest can be added first' : ''}.
+                        </p>
+                    )}
                     <Button
                         type="button"
                         variant="primary"
                         onClick={handleConfirm}
                         loading={saving}
-                        disabled={!canConfirm}
-                        className="flex-1"
+                        disabled={readyDrafts.length === 0}
+                        className="w-full"
                     >
-                        Add {includedDrafts.length || ''} transaction{includedDrafts.length === 1 ? '' : 's'}
+                        Add {readyDrafts.length || ''} transaction{readyDrafts.length === 1 ? '' : 's'}
                     </Button>
                 </div>
             }
@@ -149,6 +182,32 @@ export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureRe
                     />
                 ) : (
                     drafts.map((draft) => {
+                        if (!opened.has(draft.key)) {
+                            const category = categories.find((c) => c.id === draft.categoryId);
+                            return (
+                                <div key={draft.key} className={cn('flex items-center gap-3 rounded-lg border border-line px-3 py-2', !draft.included && 'opacity-60')}>
+                                    <input
+                                        type="checkbox"
+                                        checked={draft.included}
+                                        onChange={(e) => updateDraft(draft.key, { included: e.target.checked })}
+                                        className="h-4 w-4 shrink-0 accent-[var(--color-ink)]"
+                                        aria-label={`Include ${draft.description}`}
+                                    />
+                                    <button type="button" aria-expanded={false} aria-label={`Edit ${draft.description}`} onClick={() => toggle(draft.key)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate text-body text-ink">{draft.description || 'No name yet'}</span>
+                                            <span className="block truncate text-label text-ink-faint">
+                                                {draft.date && `${format(parseISO(draft.date), 'd MMM')} · `}
+                                                {category ? category.name : <span className="text-warn-ink">Needs a category</span>}
+                                                {draft.isDuplicate && <span className="text-danger-ink"> · Possible duplicate</span>}
+                                            </span>
+                                        </span>
+                                        <Money amount={draft.amount} signed={draft.type === 'income'} tone={draft.type} className="text-body" />
+                                        <ChevronDown className="h-4 w-4 shrink-0 text-ink-faint" strokeWidth={1.5} aria-hidden="true" />
+                                    </button>
+                                </div>
+                            );
+                        }
                         const filteredCategories = categories.filter((c) => c.type === draft.type || c.type === 'both');
                         const activeBudgets = draft.type === 'expense' && draft.date ? activeBudgetsForDate(budgets, draft.date, startDay) : [];
                         const autoResolvedBudgetId = draft.type === 'expense' && draft.categoryId && draft.date
@@ -170,7 +229,7 @@ export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureRe
                                         type="checkbox"
                                         checked={draft.included}
                                         onChange={(e) => updateDraft(draft.key, { included: e.target.checked })}
-                                        className="mt-1 h-4 w-4 shrink-0 rounded-sm border-line accent-[var(--color-accent)]"
+                                        className="mt-1 h-4 w-4 shrink-0 accent-[var(--color-ink)]"
                                         aria-label={draft.included ? 'Exclude this transaction' : 'Include this transaction'}
                                     />
                                     <div className="flex-1 min-w-0 space-y-1.5">

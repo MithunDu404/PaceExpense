@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Plus, Trash2, Target, Check, ChevronRight } from 'lucide-react';
+import { Plus, Trash2, Target, Check, ChevronRight, MessageCircle } from 'lucide-react';
 import { useApp } from '@/shared/context/AppContext';
 import type { Budget } from '@/shared/types';
 import { useFormatCurrency } from '@/shared/hooks/useData';
@@ -25,6 +25,7 @@ import { CategoryGlyph } from '@/shared/ui/CategoryIcon';
 import { CategoryMark } from '@/shared/ui/CategoryMark';
 import { useCategoryCodes } from '@/shared/hooks/useCategoryCodes';
 import { typicalSpend } from '@/shared/lib/patterns';
+import { useAskPace } from '@/shared/context/AskContext';
 
 type TimelineType = 'monthly' | 'custom';
 
@@ -61,6 +62,7 @@ export function BudgetsPage() {
     const { budgets, categories, transactions, saveBudget, deleteBudget, settings } = useApp();
     const startDay = settings.cycleStartDay;
     const fmt = useFormatCurrency();
+    const ask = useAskPace();
     const today = useToday();
     const thisMonth = periodOf(today, startDay);
     const [editingBudget, setEditingBudget] = useState<Budget | null>(null);
@@ -177,8 +179,13 @@ export function BudgetsPage() {
                     size="sm"
                     options={[{ value: 'monthly', label: 'Month' }, { value: 'all', label: 'All' }]}
                 />
-                {viewMode === 'monthly' && <MonthStepper month={filterMonth} startDay={startDay} onChange={setFilterMonth} className="order-last w-full sm:order-none sm:w-auto" />}
-                <Button variant="secondary" className="ml-auto" onClick={openNew}>
+                {viewMode === 'monthly' && <MonthStepper month={filterMonth} startDay={startDay} onChange={setFilterMonth} className={cn('order-last sm:order-none sm:w-auto sm:flex-none', ask ? 'min-w-40 flex-1' : 'w-full')} />}
+                {ask && (
+                    <Button variant="ghost" className="order-last sm:order-none sm:ml-auto" onClick={() => ask(`Plan my budgets for ${periodLabel(viewMode === 'monthly' ? filterMonth : thisMonth, startDay)} from what I usually spend`)}>
+                        <MessageCircle className="w-4 h-4" strokeWidth={1.5} /> Plan it for me
+                    </Button>
+                )}
+                <Button variant="secondary" className={ask ? 'ml-auto sm:ml-0' : 'ml-auto'} onClick={openNew}>
                     <Plus className="w-4 h-4" /> New budget
                 </Button>
             </div>

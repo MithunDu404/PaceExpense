@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-table';
 import {
     Plus, Search, SlidersHorizontal, Pencil, Trash2,
-    ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, X, Receipt,
+    ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, X, Receipt, ListChecks,
 } from 'lucide-react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { format, isToday, isYesterday, parseISO } from 'date-fns';
@@ -14,6 +14,7 @@ import { useApp } from '@/shared/context/AppContext';
 import { periodBounds, periodLabel, periodOf, shiftPeriod } from '@/shared/lib/cycle';
 import type { Transaction, Category } from '@/shared/types';
 import { TransactionModal } from '@/features/transactions/TransactionModal';
+import { TidySheet } from '@/features/transactions/TidySheet';
 import { useFilteredTransactions } from '@/shared/hooks/useData';
 import { CategoryMark } from '@/shared/ui/CategoryMark';
 import { CategoryGlyph } from '@/shared/ui/CategoryIcon';
@@ -186,7 +187,7 @@ function TransactionRow({ transaction: t, category: cat, onEdit, onDelete, code,
 }
 
 export function TransactionsPage() {
-    const { categories, deleteTransaction, isIncomeLocked, justAddedId, settings } = useApp();
+    const { transactions, categories, deleteTransaction, isIncomeLocked, justAddedId, settings } = useApp();
     const startDay = settings.cycleStartDay;
     const codes = useCategoryCodes();
     const search = useSearch({ strict: false });
@@ -203,6 +204,7 @@ export function TransactionsPage() {
         ...(search.month ? monthRange(search.month, startDay) : {}),
     }));
     const [showFilters, setShowFilters] = useState(false);
+    const [tidyOpen, setTidyOpen] = useState(false);
     const [customRange, setCustomRange] = useState(false);
     const period = customRange ? 'custom' : periodOfFilters(filters, startDay);
 
@@ -288,6 +290,11 @@ export function TransactionsPage() {
                         {spentShown > 0 && <> · <Money amount={spentShown} trimZero /> out</>}
                     </p>
                 </div>
+                {transactions.length > 0 && (
+                    <Button variant="ghost" onClick={() => setTidyOpen(true)}>
+                        <ListChecks className="w-4 h-4" strokeWidth={1.5} /> Tidy up
+                    </Button>
+                )}
                 <div className="hidden lg:block">
                     <Button variant="secondary" onClick={() => { setEditingTransaction(null); setShowModal(true); }}>
                         <Plus className="w-4 h-4" /> Add Transaction
@@ -491,6 +498,7 @@ export function TransactionsPage() {
                 )}
             </div>
 
+            <TidySheet isOpen={tidyOpen} onClose={() => setTidyOpen(false)} />
             <TransactionModal
                 isOpen={showModal}
                 onClose={() => { setShowModal(false); setEditingTransaction(null); }}

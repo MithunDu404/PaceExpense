@@ -5,6 +5,14 @@ test('deep links render their page', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Spend', level: 1 })).toBeVisible();
 });
 
+for (const scheme of ['light', 'dark'] as const) {
+  test(`native controls follow a ${scheme} system on the Auto theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto('/');
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(scheme);
+  });
+}
+
 test('legacy hash links move to path routes', async ({ page }) => {
   await page.goto('/#transactions');
   await expect(page).toHaveURL(/\/transactions$/);
@@ -270,7 +278,7 @@ test.describe('on a phone', () => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Add expense or income' }).click();
     await page.getByRole('dialog', { name: 'Add expense' }).getByRole('button', { name: 'Paste SMS' }).tap();
-    const paste = page.getByRole('dialog', { name: 'Paste a message' });
+    const paste = page.getByRole('dialog', { name: 'Tell Pace' });
     await paste.getByLabel('Message').fill('chai 40 yesterday');
     await paste.getByRole('button', { name: 'Read it' }).tap();
     await expect(page.getByRole('dialog', { name: /^Review 1 transaction$/ })).toBeVisible();
