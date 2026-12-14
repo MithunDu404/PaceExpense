@@ -329,3 +329,18 @@ test.describe('voice', () => {
     await expect(tell.getByLabel('Message')).toHaveValue('lunch 250 auto 80');
   });
 });
+
+test('a double tap on Apply all applies each change once', async ({ page }) => {
+  await mockOpenRouter(page, () => ({
+    reply: 'Three goals.', actions: ['Bike', 'Trip', 'Phone'].map(name => ({ kind: 'add_goal', name, targetAmount: 100, deadline: '2030-01-01' })),
+  }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Ask Pace' }).click();
+  const ask = page.getByRole('dialog', { name: 'Ask Pace' });
+  await ask.getByRole('button', { name: 'How am I doing this month?' }).click();
+  await ask.getByRole('button', { name: 'Apply all 3' }).evaluate((el: HTMLElement) => { el.click(); el.click(); });
+  await expect(ask.getByText('Done')).toHaveCount(3);
+  await page.goto('/goals');
+  await expect(page.getByText('Bike')).toHaveCount(1);
+  await expect(page.getByText('Phone')).toHaveCount(1);
+});

@@ -40,7 +40,8 @@ class BackupDatabase extends Dexie {
 const db = new BackupDatabase();
 const KEEP = 10;
 
-export async function addSnapshot(backup: Backup, reason: SnapshotReason, fp: string): Promise<number> {
+/** `protect` is a snapshot about to be restored, which must not be the one that makes room. */
+export async function addSnapshot(backup: Backup, reason: SnapshotReason, fp: string, protect?: number): Promise<number> {
     return db.transaction('rw', db.snapshots, db.snapshotData, async () => {
         const id = await db.snapshots.add({
             createdAt: new Date().toISOString(),
@@ -49,7 +50,7 @@ export async function addSnapshot(backup: Backup, reason: SnapshotReason, fp: st
             counts: { transactions: backup.transactions.length, categories: backup.categories.length, budgets: backup.budgets.length, goals: backup.goals.length },
         });
         await db.snapshotData.put({ id, data: JSON.stringify(backup) });
-        const old = (await db.snapshots.orderBy('createdAt').reverse().primaryKeys()).slice(KEEP);
+        const old = (await db.snapshots.orderBy('createdAt').reverse().primaryKeys()).slice(KEEP).filter(old => old !== protect);
         await db.snapshots.bulkDelete(old);
         await db.snapshotData.bulkDelete(old);
         return id;

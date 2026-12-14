@@ -80,4 +80,12 @@ describe('statement import', () => {
     it('returns null when there is no recognisable header', () => {
         expect(guessColumns([['a', 'b'], ['1', '2']])).toBeNull();
     });
+
+    it('tells a card (payments negative) from a bank (spending negative)', () => {
+        const types = (csv: string) => read(csv).map(e => e[3]);
+        expect(types('Date,Description,Amount\n2026-12-01,SWIGGY,450\n2026-12-02,AMAZON,900\n2026-12-03,PAYMENT RECEIVED,-5000')).toEqual(['expense', 'expense', 'income']);
+        expect(types('Date,Description,Amount\n2026-12-01,SWIGGY,450\n2026-12-02,AMAZON,900\n2026-12-03,NEFT 88,-5000')).toEqual(['expense', 'expense', 'income']);
+        expect(types('Date,Description,Amount\n2026-12-01,SALARY,50000\n2026-12-02,Interest credited,12\n2026-12-03,Rent,-9000')).toEqual(['income', 'income', 'expense']);
+        expect(types('Date,Description,Amount\n2026-12-01,Coffee,120.00 Dr\n2026-12-02,Transfer,500.00 Cr')).toEqual(['expense', 'income']);
+    });
 });

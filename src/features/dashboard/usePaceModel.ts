@@ -36,8 +36,9 @@ export interface PaceModel {
     daysLeft: number;
     /** Sum of this month's budgets; null when the user has none. */
     target: number | null;
-    /** Spend inside this month's budgets, so fixed bills don't distort pace. */
+    /** Spend inside this month's budgets up to today, so fixed bills and future-dated entries don't distort pace. */
     budgetedSpent: number;
+    /** Target minus all budgeted spend, future-dated entries included, so it matches the envelopes. */
     left: number | null;
     perDay: number | null;
     /** budgetedSpent minus where an even pace would be today; positive means ahead (spending faster). */
@@ -52,6 +53,8 @@ export interface PaceModel {
     envelopes: EnvelopeRow[];
     recent: (Transaction & { code: string; categoryName: string; color: string; icon?: string })[];
 }
+
+const usedShare = (e: EnvelopeRow) => (e.limit > 0 ? e.spent / e.limit : e.spent > 0 ? Number.MAX_VALUE : 0);
 
 export function usePaceModel(): PaceModel {
     const { transactions, budgets, categories, settings } = useApp();
@@ -98,7 +101,8 @@ export function usePaceModel(): PaceModel {
         const target = monthBudgets.length ? sumMoney(monthBudgets.map(b => b.amount)) : null;
         const budgetedSpent = running;
         const daysLeft = daysInMonth - day + 1;
-        const left = target === null ? null : subtractMoney(target, budgetedSpent);
+        const committed = sumMoney(spentByBudget.values());
+        const left = target === null ? null : subtractMoney(target, committed);
         const perDay = left === null ? null : Math.max(0, left) / daysLeft;
         const paceGap = target === null ? null : subtractMoney(budgetedSpent, (target * day) / daysInMonth);
 
@@ -120,7 +124,7 @@ export function usePaceModel(): PaceModel {
                 spent: used,
                 left: subtractMoney(b.amount, used),
             };
-        }).sort((a, b) => b.spent / b.limit - a.spent / a.limit);
+        }).sort((a, b) => usedShare(b) - usedShare(a));
 
         const recent = [...transactions]
             .sort((a, b) => b.date.localeCompare(a.date))
@@ -153,7 +157,7 @@ export function usePaceModel(): PaceModel {
             cumulative,
             income: incomeTotal,
             spent,
-            outsideBudgets: subtractMoney(spent, budgetedSpent),
+            outsideBudgets: subtractMoney(spent, committed),
             net,
             savingsRate: incomeTotal > 0 ? (net / incomeTotal) * 100 : null,
             envelopes,

@@ -6,7 +6,7 @@ import { useBackup } from '@/shared/context/BackupContext';
 import { useAiReady } from '@/shared/ai/aiConfig';
 import { suggestNames } from '@/shared/ai/names';
 import { deleteTransaction, saveTransaction } from '@/shared/data/db';
-import { duplicateGroups, tidyCandidates } from '@/features/transactions/tidy';
+import { duplicateGroups, mergeCopies, tidyCandidates } from '@/features/transactions/tidy';
 import { Sheet } from '@/shared/ui/Sheet';
 import { Button } from '@/shared/ui/Button';
 import { Money } from '@/shared/ui/Money';
@@ -77,7 +77,8 @@ export function TidySheet({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
         }
     };
 
-    const extras = groups.filter(g => dropped.has(g[0].id)).flatMap(g => g.slice(1));
+    const merged = groups.filter(g => dropped.has(g[0].id)).map(g => ({ keep: mergeCopies(g), extras: g.slice(0, -1) }));
+    const extras = merged.flatMap(m => m.extras);
     const goingAway = new Set(extras.map(t => t.id));
     const chosen = (fixes ?? []).filter(f => f.on && f.name.trim() && byId.has(f.id) && !goingAway.has(f.id));
     const total = chosen.length + extras.length;
@@ -88,7 +89,9 @@ export function TidySheet({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
         setProblem(null);
         try {
             const before = await snapshot('before-tidy');
-            for (const f of chosen) await saveTransaction(user.id, { ...byId.get(f.id)!, description: f.name.trim(), categoryId: f.categoryId });
+            const kept = new Map(merged.map(m => [m.keep.id, m.keep]));
+            for (const t of kept.values()) await saveTransaction(user.id, t);
+            for (const f of chosen) await saveTransaction(user.id, { ...(kept.get(f.id) ?? byId.get(f.id)!), description: f.name.trim(), categoryId: f.categoryId });
             for (const t of extras) await deleteTransaction(user.id, t.id);
             await refreshData();
             addToast(`Tidied ${total} ${total === 1 ? 'entry' : 'entries'}.`, 'success', before === null ? undefined : { label: 'Undo', run: () => void restoreSnapshot(before) });

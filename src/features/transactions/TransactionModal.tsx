@@ -4,6 +4,7 @@ import type { Transaction } from '@/shared/types';
 import { useApp } from '@/shared/context/AppContext';
 import { format, parseISO } from 'date-fns';
 import { budgetInterval, resolveTransactionBudget } from '@/shared/lib/budgets';
+import { roundMoney } from '@/shared/lib/money';
 import { categoryForDescription } from '@/shared/lib/categoryGuess';
 import { Sheet } from '@/shared/ui/Sheet';
 import { Field } from '@/shared/ui/Field';
@@ -111,11 +112,12 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!form.amount || !form.categoryId || !form.description || !form.date) return;
+        const amount = roundMoney(parseFloat(form.amount));
+        if (!(amount > 0) || !form.categoryId || !form.description || !form.date) return;
         const t: Transaction = {
             id: transaction?.id || crypto.randomUUID(),
             type: form.type,
-            amount: parseFloat(form.amount),
+            amount,
             categoryId: form.categoryId,
             description: form.description,
             date: form.date,
@@ -178,7 +180,7 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
                             ref={amountRef}
                             type="number"
                             inputMode="decimal"
-                            min="0"
+                            min="0.01"
                             step="0.01"
                             value={form.amount}
                             onChange={e => setForm(f => ({ ...f, amount: e.target.value }))}

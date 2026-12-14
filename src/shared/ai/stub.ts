@@ -1,4 +1,4 @@
-import type { DraftTransaction } from '@/shared/types/capture';
+import type { RawDraft } from '@/shared/types/capture';
 
 export type CaptureErrorCode = 'unauthenticated' | 'rate_limited' | 'invalid_input' | 'provider_error' | 'network';
 
@@ -11,7 +11,7 @@ export class CaptureError extends Error {
     }
 }
 
-export async function parseCaptureTextRemote(rawText?: string): Promise<DraftTransaction[]> {
+export async function parseCaptureTextRemote(rawText?: string): Promise<RawDraft[]> {
     void rawText;
     return [];
 }

@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState, useCallback, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
 import {
@@ -7,7 +7,7 @@ import {
     getCategories, saveCategory as dbSaveCategory, deleteCategory as dbDeleteCategory,
     getBudgets, saveBudget as dbSaveBudget, deleteBudget as dbDeleteBudget,
     getGoals, saveGoal as dbSaveGoal, deleteGoal as dbDeleteGoal,
-    getSettings, saveSettings as dbSaveSettings,
+    getSettings, saveSettings as dbSaveSettings, saveCycleStart as dbSaveCycleStart,
     initializeUserData,
 } from '@/shared/data/db';
 import { DEFAULT_SETTINGS } from '@/shared/data/types';
@@ -158,12 +158,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const isLoading = enabled && allQueries.some(q => q.isPending);
     const loadError = allQueries.find(q => q.error)?.error ?? null;
 
-    const refreshData = useCallback(async () => {
+    const reload = useCallback(async () => {
         if (!userId) return;
         await queryClient.invalidateQueries({
-            predicate: query => query.queryKey[1] === userId,
+            // Not the Ask Pace chat, which is also keyed by user but only lives in the cache.
+            predicate: query => query.queryKey[1] === userId && (query.queryKey[0] as string) in queryKeys,
         });
     }, [queryClient, userId]);
+
+    // Other open tabs reload after a change here. A stale one would otherwise
+    // write its old data over the backup file.
+    const tabs = useRef<BroadcastChannel | null>(null);
+    useEffect(() => {
+        if (!userId) return;
+        const channel = new BroadcastChannel(`pace-data-${userId}`);
+        channel.onmessage = () => void reload();
+        tabs.current = channel;
+        return () => {
+            tabs.current = null;
+            channel.close();
+        };
+    }, [userId, reload]);
+
+    const refreshData = useCallback(async () => {
+        tabs.current?.postMessage('changed');
+        await reload();
+    }, [reload]);
 
     // Unlocking is remembered for one user + PIN hash, so changing either
     // (or re-enabling the PIN) locks income again without an effect.
@@ -175,6 +195,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const persist = useCallback(async (failure: string, run: () => Promise<void>) => {
         try {
             await run();
+            tabs.current?.postMessage('changed');
             return true;
         } catch (err) {
             console.error(failure, err);
@@ -271,6 +292,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 (prev ?? []).filter(c => c.id !== id));
             queryClient.setQueryData<Goal[]>(queryKeys.goals(user.id), prev =>
                 (prev ?? []).map(g => (g.categoryId === id ? { ...g, categoryId: undefined } : g)));
+            queryClient.setQueryData<Budget[]>(queryKeys.budgets(user.id), prev =>
+                (prev ?? []).map(b => (b.categoryIds.includes(id) ? { ...b, categoryIds: b.categoryIds.filter(c => c !== id) } : b)));
             addToast('Category deleted', 'info');
         });
     }, [user, queryClient, addToast, persist]);
@@ -332,18 +355,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const moved = shift === 0 ? [] : budgets
             .filter(b => b.timelineType === 'monthly')
             .map(b => ({ ...b, month: shiftPeriod(b.month, shift) }));
-        return persist('Could not change when your month starts.', async () => {
+        const ok = await persist('Could not change when your month starts.', async () => {
             const updated = { ...settings, cycleStartDay: next };
-            await dbSaveSettings(user.id, updated);
+            await dbSaveCycleStart(user.id, updated, moved);
             queryClient.setQueryData<AppSettings>(queryKeys.settings(user.id), updated);
-            for (const b of moved) await dbSaveBudget(user.id, b);
             if (moved.length) {
                 const byId = new Map(moved.map(b => [b.id, b]));
                 queryClient.setQueryData<Budget[]>(queryKeys.budgets(user.id), prev => (prev ?? []).map(b => byId.get(b.id) ?? b));
             }
             addToast(next === 1 ? 'Months now run 1st to month end' : `Months now start on the ${ordinal(next)}`);
         });
-    }, [user, settings, budgets, queryClient, addToast, persist]);
+        if (!ok) await refreshData();
+        return ok;
+    }, [user, settings, budgets, queryClient, addToast, persist, refreshData]);
 
     const verifyIncomePin = useCallback(async (pin: string) => {
         if (!settings.incomePinEnabled || !settings.incomePinHash) return true;

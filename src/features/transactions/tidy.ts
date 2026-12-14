@@ -15,11 +15,25 @@ export function isVague(description: string): boolean {
 const key = (t: Transaction) => `${t.type}|${t.date.slice(0, 10)}|${toMinor(t.amount)}|${t.description.trim().toLowerCase()}|${t.categoryId}`;
 
 /** Entries that are exact copies of each other (same day, amount, name and
- * category), oldest-kept first; the rest of each group are the extras. */
+ * category), in the order given. */
 export function duplicateGroups(transactions: Transaction[]): Transaction[][] {
     const groups = new Map<string, Transaction[]>();
     for (const t of transactions) groups.set(key(t), [...(groups.get(key(t)) ?? []), t]);
     return [...groups.values()].filter(g => g.length > 1);
+}
+
+/** One entry from a group of copies: the oldest (lists are newest first), with
+ * any notes, tags or budget only the others had. */
+export function mergeCopies(group: Transaction[]): Transaction {
+    const keep = group[group.length - 1];
+    const notes = [...new Set([...group].reverse().flatMap(t => t.notes?.trim() || []))];
+    const tags = [...new Set([...group].reverse().flatMap(t => t.tags ?? []))];
+    return {
+        ...keep,
+        notes: notes.length ? notes.join('\n') : undefined,
+        tags: tags.length ? tags : undefined,
+        budgetId: keep.budgetId ?? group.find(t => t.budgetId)?.budgetId,
+    };
 }
 
 /** Entries worth a better name or category: vague bank text, a category

@@ -228,8 +228,8 @@ export function SettingsPage() {
             <SettingsSection
                 title="Income privacy"
                 description={settings.incomePinEnabled
-                    ? 'Income is behind a PIN. Lock and unlock it from the account menu.'
-                    : 'Put income figures behind a 4-digit PIN, for when someone is looking over your shoulder.'}
+                    ? 'Income is behind a PIN. Lock and unlock it from the account menu. It only hides figures on screen; the data itself is not encrypted.'
+                    : 'Put income figures behind a 4-digit PIN, for when someone is looking over your shoulder. It only hides figures on screen; the data itself is not encrypted.'}
             >
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {settings.incomePinEnabled && pinInput('currentPin', 'Current PIN')}

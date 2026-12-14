@@ -10,18 +10,8 @@ import { UpdatePrompt } from '@/app/UpdatePrompt';
 import { InstallPrompt } from '@/app/InstallPrompt';
 import brandIcon from '@/assets/icon.png';
 
-function isRecoveryFlow(): boolean {
-  const searchParams = new URLSearchParams(window.location.search);
-  if (searchParams.get('type') === 'recovery') return true;
-  if (searchParams.has('code')) return true;
-  if (searchParams.has('token_hash')) return true;
-  const hash = window.location.hash;
-  return hash.includes('type=recovery') || hash.includes('access_token');
-}
-
 function AppContent() {
-  const { user, isLoading } = useAuth();
-  const recoveryFlow = isRecoveryFlow();
+  const { user, isLoading, isRecovery } = useAuth();
 
   // Show full-screen loader while checking auth session
   if (isLoading) {
@@ -35,7 +25,7 @@ function AppContent() {
     );
   }
 
-  if (recoveryFlow) {
+  if (isRecovery) {
     return <ResetPasswordPage />;
   }
 

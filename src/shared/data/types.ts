@@ -52,8 +52,12 @@ export interface DataLayer {
     deleteGoal(userId: string, id: string): Promise<void>;
     getSettings(userId: string): Promise<AppSettings>;
     saveSettings(userId: string, settings: AppSettings): Promise<void>;
+    /** A new month start day together with the monthly budgets it moves. */
+    saveCycleStart(userId: string, settings: AppSettings, budgets: Budget[]): Promise<void>;
     clearAllUserData(userId: string): Promise<void>;
     clearAllCategories(userId: string): Promise<void>;
+    /** Whether a failed restoreUserData leaves the old data as it was. */
+    restoreIsAtomic: boolean;
     /** Replaces everything the user has with this data, keeping its ids. */
     restoreUserData(userId: string, data: RestoreData): Promise<void>;
 }

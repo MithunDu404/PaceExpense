@@ -107,6 +107,25 @@ export interface StatementEntry {
     line: string;
 }
 
+const MARK = /\b[cd]r\.?\s*$/i;
+const REFUND = /\b(refund|reversal|cashback|payment (received|thank you))\b/i;
+const EARNED = /\b(salary|interest credited)\b/i;
+
+/** Whether one signed amount column follows a bank (spending is negative) or a
+ * card (purchases are plain, and bill payments and refunds are negative).
+ * Rows that are clearly money in decide; without one, spending is whichever
+ * sign is more common. No minus at all is a card. */
+function bankSigns(body: string[][], amount: number, description: number): boolean {
+    const rows = body
+        .filter(r => !MARK.test(r[amount] ?? ''))
+        .map(r => ({ value: parseAmount(r[amount] ?? '') ?? 0, text: r[description] ?? '' }));
+    const negative = rows.filter(r => r.value < 0);
+    if (negative.length === 0) return false;
+    const positive = rows.filter(r => r.value > 0);
+    const votes = positive.filter(r => REFUND.test(r.text) || EARNED.test(r.text)).length - negative.filter(r => REFUND.test(r.text)).length;
+    return votes !== 0 ? votes > 0 : negative.length >= positive.length;
+}
+
 /** Every row below the header that has a readable date and an amount. Rows
  * without either (opening balance, page totals, footers) are counted as skipped. */
 export function readStatement(rows: string[][], map: ColumnMap): { entries: StatementEntry[]; skipped: number; dateFormat: string | null } {
@@ -114,9 +133,7 @@ export function readStatement(rows: string[][], map: ColumnMap): { entries: Stat
     const dateFormat = pickDateFormat(body.map(r => r[map.date] ?? ''));
     const entries: StatementEntry[] = [];
     let skipped = 0;
-    // One amount column with no Dr/Cr and no minus signs is a card statement:
-    // purchases are plain, and money back is marked "Cr".
-    const signed = map.amount !== null && body.some(r => (parseAmount(r[map.amount!] ?? '') ?? 0) < 0);
+    const spendIsNegative = map.amount !== null && bankSigns(body, map.amount, map.description);
     const reference = new Date(2000, 0, 1);
     for (const r of body) {
         const rawDate = (r[map.date] ?? '').trim().split(/\s+\d{1,2}:\d{2}/)[0];
@@ -133,8 +150,8 @@ export function readStatement(rows: string[][], map: ColumnMap): { entries: Stat
             const value = parseAmount(r[map.amount] ?? '');
             if (value !== null && value !== 0) {
                 amount = Math.abs(value);
-                const flag = map.drCr !== null ? (r[map.drCr] ?? '').trim().toLowerCase() : '';
-                const back = flag ? /^(cr|credit|c)\b/.test(flag) : signed ? value > 0 : /cr\.?$/i.test((r[map.amount] ?? '').trim());
+                const flag = map.drCr !== null && r[map.drCr]?.trim() ? r[map.drCr].trim() : (r[map.amount].match(MARK)?.[0] ?? '');
+                const back = flag ? /^c/i.test(flag) : spendIsNegative === value > 0;
                 type = back ? 'income' : 'expense';
             }
         }

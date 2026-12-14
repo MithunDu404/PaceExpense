@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AppSettings, Budget, Category, Goal, Transaction } from '@/shared/types';
 import { buildContext, Refs, runLookup, type FinanceData } from '@/features/assistant/context';
-import { apply, propose, type Store } from '@/features/assistant/actions';
+import { actionSchema, apply, propose, type Store } from '@/features/assistant/actions';
 
 const settings: AppSettings = { currency: 'INR', currencySymbol: '₹', theme: 'dark', monthlyIncomeGoal: 80000, incomePinEnabled: false, incomePinHash: null, cycleStartDay: 1 };
 const categories: Category[] = [
@@ -138,5 +138,16 @@ describe('assistant actions', () => {
         expect(p.problem).toBeNull();
         await apply(p, store);
         expect(store.saveBudget).toHaveBeenCalledWith({ ...trip, amount: 200 }, { quiet: true });
+    });
+
+    it('checks goal changes before offering them', async () => {
+        const goal: Goal = { id: 'g', name: 'Bike', targetAmount: 1000, currentAmount: 300, deadline: '2027-01-01', status: 'active', createdAt: '', updatedAt: '' };
+        const store = makeStore({ goals: [goal] });
+        const change = (patch: object) => propose(actionSchema.parse({ kind: 'update_goal', goalId: 'g', ...patch }), store, new Refs(), fmt);
+        expect(change({ addAmount: -500 }).problem).toMatch(/Only .*300/);
+        expect(change({ targetAmount: 0 }).problem).toMatch(/above zero/);
+        expect(change({ name: ' ' }).problem).toMatch(/empty/);
+        expect(change({ deadline: 'soon' }).problem).toMatch(/deadline/);
+        expect(change({ addAmount: -100 })).toMatchObject({ problem: null, detail: expect.stringMatching(/^take out/) });
     });
 });

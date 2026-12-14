@@ -3,6 +3,8 @@ import {
   budgetRange,
   budgetSpend,
   detectRecurringBills,
+  localToday,
+  recentPeriods,
   resolveBudgetId,
   summarizeMonths,
   withoutIncome,
@@ -11,6 +13,8 @@ import {
   type MonthlySummaryRow,
   type TransactionRow,
 } from './finance-context.ts';
+import { parseISO } from 'date-fns';
+import { periodOf } from '../../../src/shared/lib/cycle.ts';
 import { resolveTransactionBudget } from '../../../src/shared/lib/budgets.ts';
 import type { Budget, Transaction } from '../../../src/shared/types/index.ts';
 
@@ -104,7 +108,7 @@ describe('finance context', () => {
 
   it('strips every income figure when income is PIN-locked', () => {
     const payload: FinanceContextPayload = {
-      meta: { generatedAt: '2026-12-10T00:00:00.000Z', month: '2026-12' },
+      meta: { generatedAt: '2026-12-10T00:00:00.000Z', month: '2026-12', from: '2026-12-01', to: '2026-12-31' },
       summary: { income: 98765.43, expense: 120, balance: 98645.43, transactions: 3, activeBudgets: 0, activeGoals: 0, recurringBills: 0 },
       trend: [{ m: '2026-12', i: 98765.43, e: 120 }],
       cat: [{ n: 'Food', e: 120 }],
@@ -118,5 +122,21 @@ describe('finance context', () => {
     expect(serialized).not.toContain('98645');
     expect(serialized).not.toContain('Salary');
     expect(serialized).toContain('lunch');
+  });
+
+  it('names the current month like the app does, pay cycles included', () => {
+    for (const startDay of [1, 10, 25, 28]) {
+      for (const day of ['2026-01-01', '2026-03-09', '2026-03-10', '2026-12-24', '2026-12-25', '2026-12-31']) {
+        expect(recentPeriods(day, startDay, 1)).toEqual([periodOf(parseISO(day), startDay)]);
+      }
+    }
+    expect(recentPeriods('2026-02-03', 25, 3)).toEqual(['2025-11', '2025-12', '2026-01']);
+  });
+
+  it("uses the person's own date only when it can be today somewhere", () => {
+    const now = new Date('2026-12-11T20:00:00Z');
+    expect(localToday('2026-12-12', now)).toBe('2026-12-12');
+    expect(localToday('2026-12-25', now)).toBe('2026-12-11');
+    expect(localToday(undefined, now)).toBe('2026-12-11');
   });
 });

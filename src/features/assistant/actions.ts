@@ -24,7 +24,7 @@ export const actionSchema = z.discriminatedUnion('kind', [
     }),
     z.object({ kind: z.literal('delete_budget'), budgetId: z.string() }),
     z.object({ kind: z.literal('add_goal'), name: z.string(), targetAmount: money, deadline: day, categoryId: z.string().nullable().default(null) }),
-    z.object({ kind: z.literal('update_goal'), goalId: z.string(), name: z.string().nullable().default(null), targetAmount: money.nullable().default(null), deadline: day.nullable().default(null), addAmount: money.nullable().default(null).describe('money to add to what is saved') }),
+    z.object({ kind: z.literal('update_goal'), goalId: z.string(), name: z.string().nullable().default(null), targetAmount: money.nullable().default(null), deadline: day.nullable().default(null), addAmount: money.nullable().default(null).describe('money to add to what is saved; negative to take some out') }),
     z.object({ kind: z.literal('add_category'), name: z.string(), type: z.enum(['income', 'expense', 'both']), color: z.string().nullable().default(null) }),
 ]);
 
@@ -102,6 +102,7 @@ export function propose(action: Action, store: Store, refs: Refs, fmt: (n: numbe
                 action.date !== null && isDay(action.date) && `date → ${nice(action.date)}`,
             ].filter(Boolean);
             const problem = action.categoryId !== null && !catName(action.categoryId) ? 'That category does not exist.'
+                : action.description !== null && !action.description.trim() ? 'The name is empty.'
                 : action.amount !== null && !(action.amount > 0) ? 'The amount must be above zero.'
                     : action.date !== null && !isDay(action.date) ? 'The date is not valid.'
                         : changes.length === 0 ? 'Nothing to change.' : wrongKind(action.categoryId, t.type);
@@ -113,6 +114,7 @@ export function propose(action: Action, store: Store, refs: Refs, fmt: (n: numbe
             const { month, startDate, endDate } = timelineOf(action, existing);
             const custom = month === null;
             const problem = action.budgetId && !existing ? 'That budget was not found.'
+                : !action.name.trim() ? 'It needs a name.'
                 : !(action.amount > 0) ? 'The amount must be above zero.'
                     : unknown.length ? 'A category in it does not exist.'
                         : custom && !(isDay(startDate) && isDay(endDate) && startDate! <= endDate!) ? 'The dates are not valid.'
@@ -128,19 +130,26 @@ export function propose(action: Action, store: Store, refs: Refs, fmt: (n: numbe
         case 'add_goal':
             return {
                 ...base,
-                problem: !(action.targetAmount > 0) ? 'The target must be above zero.' : !isDay(action.deadline) ? 'The deadline is not valid.' : null,
+                problem: !action.name.trim() ? 'It needs a name.' : !(action.targetAmount > 0) ? 'The target must be above zero.' : !isDay(action.deadline) ? 'The deadline is not valid.' : null,
                 title: `New goal · ${action.name} · ${fmt(action.targetAmount)}`,
                 detail: isDay(action.deadline) ? `by ${nice(action.deadline)}` : '',
             };
         case 'update_goal': {
             const g = store.goals.find(x => x.id === action.goalId);
             const changes = [
-                action.addAmount !== null && `add ${fmt(action.addAmount)}`,
+                action.addAmount !== null && (action.addAmount < 0 ? `take out ${fmt(-action.addAmount)}` : `add ${fmt(action.addAmount)}`),
                 action.targetAmount !== null && `target → ${fmt(action.targetAmount)}`,
                 action.deadline !== null && isDay(action.deadline) && `deadline → ${nice(action.deadline)}`,
                 action.name !== null && `name → ${action.name}`,
             ].filter(Boolean);
-            return { ...base, problem: !g ? 'That goal was not found.' : changes.length === 0 ? 'Nothing to change.' : null, title: `Goal · ${g?.name ?? '?'}`, detail: changes.join(', ') };
+            const problem = !g ? 'That goal was not found.'
+                : action.addAmount === 0 ? 'The amount must not be zero.'
+                    : action.addAmount !== null && addMoney(g.currentAmount, action.addAmount) < 0 ? `Only ${fmt(g.currentAmount)} is saved.`
+                        : action.targetAmount !== null && !(action.targetAmount > 0) ? 'The target must be above zero.'
+                            : action.deadline !== null && !isDay(action.deadline) ? 'The deadline is not valid.'
+                                : action.name !== null && !action.name.trim() ? 'The name is empty.'
+                                    : changes.length === 0 ? 'Nothing to change.' : null;
+            return { ...base, problem, title: `Goal · ${g?.name ?? '?'}`, detail: changes.join(', ') };
         }
         case 'add_category': {
             const exists = store.categories.some(c => sameName(c.name, action.name));
@@ -228,7 +237,7 @@ export async function apply(p: Proposal, store: Store): Promise<(() => Promise<b
             const saved = a.addAmount !== null ? addMoney(prev.currentAmount, a.addAmount) : prev.currentAmount;
             const next: Goal = {
                 ...prev,
-                name: a.name ?? prev.name,
+                name: a.name?.trim() ?? prev.name,
                 targetAmount: target,
                 deadline: a.deadline ?? prev.deadline,
                 currentAmount: saved,

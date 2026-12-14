@@ -3,7 +3,15 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/shared/lib/supabase';
 import { queryClient } from '@/shared/lib/queryClient';
+import { setAiConfig } from '@/shared/ai/aiConfig';
 import type { AppUser, AuthContextType } from '@/shared/context/auth/types';
+
+// Listened to from the start: it fires once, right after the link is read,
+// which can be before the provider mounts.
+let recoveryLinkUsed = false;
+supabase.auth.onAuthStateChange(event => {
+    if (event === 'PASSWORD_RECOVERY') recoveryLinkUsed = true;
+});
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
@@ -11,6 +19,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<AppUser | null>(null);
     const [session, setSession] = useState<Session | null>(null);
     const [isLoading, setIsLoading] = useState(true);
+    const [isRecovery, setIsRecovery] = useState(recoveryLinkUsed);
     const initialCheckDone = useRef(false);
 
     useEffect(() => {
@@ -56,6 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Listen to auth state changes (only after initial check is done)
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
             if (!mounted) return;
+            if (event === 'PASSWORD_RECOVERY') setIsRecovery(true);
 
             // Skip events fired before our initial getSession completes
             // to avoid race conditions / duplicate state updates
@@ -65,6 +75,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 // Drop the signed-out user's cached finances and chat so they
                 // don't linger in memory on a shared device.
                 queryClient.clear();
+                recoveryLinkUsed = false;
+                setIsRecovery(false);
                 setSession(null);
                 setUser(null);
                 setIsLoading(false);
@@ -106,10 +118,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const signOut = async () => {
         await supabase.auth.signOut();
+        // The next person on this device must not use this one's keys.
+        setAiConfig({ openrouterKey: '', deepgramKey: '' });
     };
 
     return (
-        <AuthContext.Provider value={{ user, session, isLoading, signUp, signIn, sendPasswordReset, updatePassword, signOut }}>
+        <AuthContext.Provider value={{ user, session, isLoading, isRecovery, signUp, signIn, sendPasswordReset, updatePassword, signOut }}>
             {children}
         </AuthContext.Provider>
     );

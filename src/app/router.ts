@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router';
 import { PAGE_PATHS } from '@/app/paths';
 import { insightsSearch, spendSearch } from '@/shared/lib/searchParams';
+import { PageCrash } from '@/app/CrashScreen';
 import { BudgetsRoute, DashboardRoute, GoalsRoute, NotFound, RootLayout } from '@/app/routes';
 
 const rootRoute = createRootRoute({ component: RootLayout, notFoundComponent: NotFound });
@@ -33,7 +34,7 @@ const routeTree = rootRoute.addChildren([
     }),
 ]);
 
-export const router = createRouter({ routeTree });
+export const router = createRouter({ routeTree, defaultErrorComponent: PageCrash });
 
 declare module '@tanstack/react-router' {
     interface Register {

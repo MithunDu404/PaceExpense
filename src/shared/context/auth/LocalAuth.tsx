@@ -23,6 +23,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 user,
                 session: null,
                 isLoading: false,
+                isRecovery: false,
                 signUp,
                 signIn,
                 sendPasswordReset,

@@ -251,7 +251,7 @@ export type Database = {
         Returns: number
       }
       monthly_summary: {
-        Args: { p_from: string; p_to: string }
+        Args: { p_from: string; p_start_day?: number; p_to: string }
         Returns: {
           category_id: string
           month: string
@@ -259,6 +259,15 @@ export type Database = {
           tx_count: number
           type: string
         }[]
+      }
+      reserve_ai_call: {
+        Args: {
+          p_daily_limit: number
+          p_endpoint: string
+          p_month_limit: number
+          p_user_id: string
+        }
+        Returns: string
       }
       record_ai_usage: {
         Args: {

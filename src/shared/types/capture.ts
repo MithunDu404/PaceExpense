@@ -1,6 +1,17 @@
 export type DraftConfidence = 'high' | 'low';
 export type DraftSource = 'local' | 'ai';
 
+/** A draft as a model returned it, before its date, category and amount are checked. */
+export interface RawDraft {
+    amount: number;
+    type: 'income' | 'expense';
+    description: string;
+    dateISO: string;
+    categoryId: string | null;
+    confidence: DraftConfidence;
+    sourceLine: string;
+}
+
 export interface DraftTransaction {
     /** Client-only key for list rendering/editing — not a transaction id. */
     key: string;

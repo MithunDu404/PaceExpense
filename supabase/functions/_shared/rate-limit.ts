@@ -1,5 +1,5 @@
 // Server-side AI usage limiting, backed by the ai_usage table and the
-// record_ai_usage / ai_usage_calls_since functions (see supabase/migrations).
+// reserve_ai_call / record_ai_usage functions (see supabase/migrations).
 // Uses the service-role key so it can read/write a global picture across all
 // users regardless of RLS.
 
@@ -25,42 +25,24 @@ function serviceClient() {
 
 export type RateLimitResult =
   | { allowed: true }
-  | { allowed: false; reason: 'daily_limit' | 'global_ceiling' };
+  | { allowed: false; reason: 'daily_limit' | 'global_ceiling' | 'unavailable' };
 
-export async function checkRateLimit(userId: string, endpoint: AIEndpoint): Promise<RateLimitResult> {
-  const supabase = serviceClient();
-  const today = new Date().toISOString().slice(0, 10);
-  const monthStart = `${today.slice(0, 7)}-01`;
-
-  const [userResult, monthResult] = await Promise.all([
-    supabase
-      .from('ai_usage')
-      .select('calls')
-      .eq('user_id', userId)
-      .eq('day', today)
-      .eq('endpoint', endpoint)
-      .maybeSingle(),
-    supabase.rpc('ai_usage_calls_since', { p_since: monthStart }),
-  ]);
-
-  if (userResult.error || monthResult.error) {
-    // Usage infra not migrated yet — fail open rather than blocking every AI
-    // call on tables/functions that haven't been provisioned.
-    console.warn('checkRateLimit: ai_usage query failed, allowing request:', userResult.error?.message ?? monthResult.error?.message);
-    return { allowed: true };
-  }
-
-  if ((userResult.data?.calls ?? 0) >= DAILY_LIMITS[endpoint]) {
-    return { allowed: false, reason: 'daily_limit' };
-  }
-
-  if (Number(monthResult.data ?? 0) >= GLOBAL_MONTHLY_CALL_CEILING) {
-    return { allowed: false, reason: 'global_ceiling' };
-  }
-
-  return { allowed: true };
+/** Counts the call against the limits before the model runs. Anything but a
+ * clear "ok" refuses it, so a database problem can't open the shared key. */
+export async function reserveCall(userId: string, endpoint: AIEndpoint): Promise<RateLimitResult> {
+  const { data, error } = await serviceClient().rpc('reserve_ai_call', {
+    p_user_id: userId,
+    p_endpoint: endpoint,
+    p_daily_limit: DAILY_LIMITS[endpoint],
+    p_month_limit: GLOBAL_MONTHLY_CALL_CEILING,
+  });
+  if (data === 'ok') return { allowed: true };
+  if (data === 'daily_limit' || data === 'global_ceiling') return { allowed: false, reason: data };
+  console.error('reserveCall: reserve_ai_call failed, refusing request:', error?.message ?? data);
+  return { allowed: false, reason: 'unavailable' };
 }
 
+/** Adds the tokens of a call reserveCall already counted. */
 export async function recordUsage(
   userId: string,
   endpoint: AIEndpoint,

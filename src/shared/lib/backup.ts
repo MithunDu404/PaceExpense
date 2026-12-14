@@ -1,4 +1,4 @@
-import { differenceInCalendarDays } from 'date-fns';
+import { differenceInCalendarDays, isValid, parseISO } from 'date-fns';
 import type { AppSettings, Budget, Category, Goal, Transaction } from '@/shared/types';
 
 export interface BackupData {
@@ -28,6 +28,18 @@ export function backupFileName(now = new Date()): string {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+const isAmount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isDate = (v: unknown): v is string => typeof v === 'string' && isValid(parseISO(v));
+const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || v === null || check(v);
+const isText = (v: unknown) => typeof v === 'string';
+
+const isCategory = (c: unknown) => isObject(c) && isText(c.id) && isText(c.name) && isText(c.color)
+    && (c.type === 'income' || c.type === 'expense' || c.type === 'both') && optional(c.icon, isText);
+const isBudget = (b: unknown) => isObject(b) && isText(b.id) && optional(b.name, isText) && Array.isArray(b.categoryIds) && isAmount(b.amount)
+    && (b.timelineType === 'custom' ? isDate(b.startDate) && isDate(b.endDate) : isText(b.month) && /^\d{4}-(0[1-9]|1[0-2])$/.test(b.month as string));
+const isGoal = (g: unknown) => isObject(g) && isText(g.id) && isText(g.name) && isAmount(g.targetAmount) && isAmount(g.currentAmount)
+    && isDate(g.deadline) && optional(g.categoryId, isText);
+
 /** Accepts every backup this app has written (v1 had no `app` field and
  * sometimes no goals) and rejects anything that would break a restore. */
 export function validateBackup(data: unknown): { ok: true; value: Backup } | { ok: false; reason: string } {
@@ -39,22 +51,20 @@ export function validateBackup(data: unknown): { ok: true; value: Backup } | { o
     if (!isObject(data.settings)) return { ok: false, reason: 'it has no settings.' };
 
     const bad = (data.transactions as unknown[]).findIndex(t => !isObject(t)
-        || typeof t.id !== 'string' || typeof t.amount !== 'number' || !Number.isFinite(t.amount)
-        || (t.type !== 'income' && t.type !== 'expense') || typeof t.categoryId !== 'string' || typeof t.date !== 'string');
+        || typeof t.id !== 'string' || !isAmount(t.amount) || (t.type !== 'income' && t.type !== 'expense')
+        || typeof t.categoryId !== 'string' || !isDate(t.date) || !optional(t.description, isText) || !optional(t.notes, isText)
+        || !optional(t.tags, Array.isArray));
     if (bad !== -1) return { ok: false, reason: `transaction ${bad + 1} is damaged.` };
-    if ((data.categories as unknown[]).some(c => !isObject(c) || typeof c.id !== 'string' || typeof c.name !== 'string')) {
-        return { ok: false, reason: 'a category is damaged.' };
-    }
-    if ((data.budgets as unknown[]).some(b => !isObject(b) || typeof b.id !== 'string' || !Array.isArray(b.categoryIds) || typeof b.amount !== 'number')) {
-        return { ok: false, reason: 'a budget is damaged.' };
-    }
+    if (!data.categories.every(isCategory)) return { ok: false, reason: 'a category is damaged.' };
+    if (!data.budgets.every(isBudget)) return { ok: false, reason: 'a budget is damaged.' };
+    if (!(data.goals ?? []).every(isGoal)) return { ok: false, reason: 'a goal is damaged.' };
 
     return {
         ok: true,
         value: {
             app: 'pace',
             version: typeof data.version === 'string' ? data.version : '1',
-            exportDate: typeof data.exportDate === 'string' ? data.exportDate : '',
+            exportDate: isDate(data.exportDate) ? data.exportDate : '',
             transactions: data.transactions as Transaction[],
             categories: data.categories as Category[],
             budgets: data.budgets as Budget[],
@@ -62,6 +72,21 @@ export function validateBackup(data: unknown): { ok: true; value: Backup } | { o
             settings: data.settings as Partial<AppSettings>,
         },
     };
+}
+
+/** How many entries, budgets and goals a chosen file has that the app doesn't:
+ * what would be lost by writing over it. 0 for a new file or another kind. */
+export function onlyInFile(text: string, data: BackupData): number {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        return 0; // Not JSON, so not a backup.
+    }
+    const file = validateBackup(parsed);
+    if (!file.ok) return 0;
+    const here = new Set([...data.transactions, ...data.budgets, ...data.goals].map(x => x.id));
+    return [...file.value.transactions, ...file.value.budgets, ...file.value.goals].filter(x => !here.has(x.id)).length;
 }
 
 /** A cheap 53-bit hash (cyrb53) of the data, to tell whether anything

@@ -114,6 +114,14 @@ Direction: single user, mostly offline, AI later through the user's own API keys
 - Second round: local parser rewritten (splits payments, "1.5k", "1,250.50", dates, bank SMS payees); card statements, "Debit/Credit" columns and "01 Dec, 2026" read correctly; voice survives pauses, drops and a closed sheet; Ask Pace can be stopped and retried and remembers its cards; review shows long imports as rows, adds what is ready, and has Undo; toasts moved off the page's buttons on desktop; native controls follow the Auto theme.
 - Not yet tried with real keys: model quality and the live Deepgram service. Voice is tested with a fake microphone and a simulated connection.
 
+## Done (outside code review, 2026-12-12)
+
+- Backup file can't be overwritten with empty data or another backup; tabs stay in step; a snapshot being restored is never the one pruned; merging keeps the month start and budget links.
+- Default categories stay deleted; Apply all applies once; card statements with negative payments read right; tidy-up keeps the oldest copy with everyone's notes, tags and budget; ₹0 entries refused; Home's total matches its budget rows with future-dated entries.
+- Crash screens for pages and sheets. Stricter backup checks.
+- Cloud (parked): migration `20261212120000_review_fixes.sql` (goals cascade, `reserve_ai_call`, pay-cycle `monthly_summary`), generic function errors, recovery only through a real link, AI keys cleared on sign-out.
+- Before deploying the cloud build: run that migration, then deploy both functions together (the old ones don't count calls with it). Cloud restore still writes row by row (it now says so and offers Undo); the Gemini fallback sends data to OpenRouter only if `OPENROUTER_API_KEY` is set.
+
 ## Next (AI)
 
 1. Try each feature with the owner's real keys; adjust prompts and pick a better free model if `openrouter/free` is uneven.
@@ -135,8 +143,7 @@ No model, no new packages:
 
 ## Next (design)
 
-1. Restyle the assistant's in-chat Recharts charts to match Insights (direct labels, no default tooltip).
-2. Weekly check-in as a notification (needs push or email; the PWA has neither yet).
+1. Weekly check-in as a notification (needs push or email; the PWA has neither yet).
 
 ## Next (needs the owner)
 

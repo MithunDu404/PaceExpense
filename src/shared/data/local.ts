@@ -20,43 +20,23 @@ export async function initializeUserData(userId: string): Promise<void> {
     return promise;
 }
 
+// Only a first run (no settings row) or an empty category list is seeded, so a
+// default the user deleted or renamed stays that way. One transaction, so two
+// tabs opening together can't both seed.
 async function seedUserData(userId: string): Promise<void> {
-    const existing = await localDb.categories.where('userId').equals(userId).toArray();
-    const existingNames = new Set(existing.map(c => c.name.trim().toLowerCase()));
-
-    const now = new Date();
-    const toInsert = DEFAULT_CATEGORIES
-        .filter(c => !existingNames.has(c.name.trim().toLowerCase()))
-        .map((c, index) => ({
-            id: crypto.randomUUID(),
-            userId,
-            name: c.name,
-            icon: c.icon,
-            color: c.color,
-            type: c.type,
-            // Offset milliseconds slightly to preserve original seed array order stably
-            createdAt: new Date(now.getTime() + index * 10).toISOString(),
-        }));
-
-    if (toInsert.length > 0) {
-        await localDb.categories.bulkAdd(toInsert);
-    }
-
-    const existingSettings = await localDb.settings.get('local');
-    if (!existingSettings) {
-        await localDb.settings.put({
-            id: 'local',
-            userId,
-            currency: DEFAULT_SETTINGS.currency,
-            currencySymbol: DEFAULT_SETTINGS.currencySymbol,
-            theme: 'dark',
-            monthlyIncomeGoal: DEFAULT_SETTINGS.monthlyIncomeGoal,
-            incomePinEnabled: DEFAULT_SETTINGS.incomePinEnabled,
-            incomePinHash: DEFAULT_SETTINGS.incomePinHash,
-            cycleStartDay: DEFAULT_SETTINGS.cycleStartDay,
-            updatedAt: new Date().toISOString(),
-        });
-    }
+    await localDb.transaction('rw', [localDb.categories, localDb.settings], async () => {
+        const hasSettings = !!(await localDb.settings.get('local'));
+        const existing = await localDb.categories.where('userId').equals(userId).toArray();
+        if (!hasSettings || existing.length === 0) {
+            const existingNames = new Set(existing.map(c => c.name.trim().toLowerCase()));
+            const now = Date.now();
+            await localDb.categories.bulkAdd(DEFAULT_CATEGORIES
+                .filter(c => !existingNames.has(c.name.trim().toLowerCase()))
+                // Spaced out so the list keeps this order.
+                .map((c, index) => ({ ...c, id: crypto.randomUUID(), userId, createdAt: new Date(now + index * 10).toISOString() })));
+        }
+        if (!hasSettings) await saveSettings(userId, DEFAULT_SETTINGS);
+    });
 }
 
 // ─── Transactions ──────────────────────────────────────────────────────────
@@ -133,11 +113,14 @@ export async function saveCategory(userId: string, category: Category): Promise<
 }
 
 export async function deleteCategory(userId: string, id: string): Promise<void> {
-    await localDb.transaction('rw', [localDb.categories, localDb.goals], async () => {
+    await localDb.transaction('rw', [localDb.categories, localDb.goals, localDb.budgets], async () => {
         const cat = await localDb.categories.get(id);
         if (cat && cat.userId === userId) {
             await localDb.categories.delete(id);
         }
+        await localDb.budgets.where('userId').equals(userId)
+            .filter(b => b.categoryIds.includes(id))
+            .modify(b => { b.categoryIds = b.categoryIds.filter(c => c !== id); });
         // Cascade: goals linked to this category have categoryId cleared to null
         const goalsWithCat = await localDb.goals.where('categoryId').equals(id).toArray();
         for (const goal of goalsWithCat) {
@@ -224,6 +207,13 @@ export async function saveSettings(userId: string, settings: AppSettings): Promi
     });
 }
 
+export async function saveCycleStart(userId: string, settings: AppSettings, budgets: Budget[]): Promise<void> {
+    await localDb.transaction('rw', [localDb.settings, localDb.budgets], async () => {
+        await saveSettings(userId, settings);
+        for (const b of budgets) await saveBudget(userId, b);
+    });
+}
+
 // ─── Goals ─────────────────────────────────────────────────────────────
 export async function getGoals(userId: string): Promise<Goal[]> {
     const rows = await localDb.goals.where('userId').equals(userId).toArray();
@@ -278,6 +268,8 @@ export async function clearAllCategories(userId: string): Promise<void> {
     await localDb.categories.where('userId').equals(userId).delete();
 }
 
+export const restoreIsAtomic = true;
+
 // One transaction, so a failed restore leaves the old data untouched. Stamps
 // createdAt so rows keep their order: budgets resolve in creation order, and
 // same-day transactions list newest first.
@@ -327,8 +319,10 @@ const _dataLayerCheck: DataLayer = {
     deleteGoal,
     getSettings,
     saveSettings,
+    saveCycleStart,
     clearAllUserData,
     clearAllCategories,
+    restoreIsAtomic,
     restoreUserData,
 };
 void _dataLayerCheck;

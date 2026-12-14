@@ -5,7 +5,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { z } from 'npm:zod@4.6.7';
 import { generateStructured } from '../_shared/llm.ts';
-import { checkRateLimit, recordUsage } from '../_shared/rate-limit.ts';
+import { reserveCall, recordUsage } from '../_shared/rate-limit.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -90,7 +90,7 @@ Deno.serve(async (req) => {
       return errorResponse('unauthenticated', 'Unauthorized', 401);
     }
 
-    const rateLimit = await checkRateLimit(user.id, 'capture-text');
+    const rateLimit = await reserveCall(user.id, 'capture-text');
     if (!rateLimit.allowed) {
       const message = rateLimit.reason === 'daily_limit'
         ? "You've reached today's limit for AI transaction parsing. Try entering it manually."
@@ -176,7 +176,7 @@ Ignore lines that are not transactions (OTP codes, promotional text, balance-onl
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unexpected error';
-    return errorResponse('provider_error', message, 500);
+    console.error('capture-parse: request failed', error);
+    return errorResponse('provider_error', 'AI parsing is unavailable right now. Try again in a minute, or enter it manually.', 500);
   }
 });

@@ -16,7 +16,7 @@ concurrency:
 jobs:
   app:
     name: Lint, types, unit tests, build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -32,7 +32,7 @@ jobs:
 
   functions:
     name: Edge functions type-check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -42,7 +42,7 @@ jobs:
 
   e2e:
     name: End-to-end (offline build)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -63,7 +63,7 @@ jobs:
 
   database:
     name: Migrations apply on a fresh Supabase Postgres
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: supabase/setup-cli@v2

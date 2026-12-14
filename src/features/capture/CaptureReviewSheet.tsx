@@ -9,7 +9,7 @@ import type { DraftTransaction } from '@/shared/types/capture';
 import { normalizeWords } from '@/features/capture/captureParse';
 import { categoryForDescription } from '@/shared/lib/categoryGuess';
 import { budgetInterval, resolveTransactionBudget } from '@/shared/lib/budgets';
-import { toMinor } from '@/shared/lib/money';
+import { roundMoney, toMinor } from '@/shared/lib/money';
 import { cn } from '@/shared/lib/cn';
 import { Money } from '@/shared/ui/Money';
 import { Sheet } from '@/shared/ui/Sheet';
@@ -61,7 +61,7 @@ function activeBudgetsForDate(budgets: Budget[], date: string, startDay: number)
 /** Up to this many drafts show as full forms; more start as one-line rows. */
 const OPEN_FORMS = 3;
 
-const isReady = (d: DraftTransaction) => d.amount > 0 && !!d.categoryId && !!d.description.trim() && !!d.date;
+const isReady = (d: DraftTransaction) => roundMoney(d.amount) > 0 && !!d.categoryId && !!d.description.trim() && !!d.date;
 
 export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureReviewSheetProps) {
     const { categories, budgets, transactions, addTransaction, addToast, refreshData, settings } = useApp();
@@ -123,7 +123,7 @@ export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureRe
             const transaction: Transaction = {
                 id: crypto.randomUUID(),
                 type: draft.type,
-                amount: draft.amount,
+                amount: roundMoney(draft.amount),
                 categoryId: draft.categoryId as string,
                 description: draft.description.trim(),
                 date: draft.date,

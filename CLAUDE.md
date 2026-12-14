@@ -65,10 +65,11 @@ for `src/`.
   transactions, categories, budgets, goals and settings. Each loads through TanStack Query
   (keys `[entity, userId]`) after a `seed` query runs `initializeUserData`. Mutations persist
   first, then update the query cache (including dependent entities: deleting a budget clears
-  `budgetId` on its transactions, deleting a category clears it on goals). They never throw:
+  `budgetId` on its transactions, deleting a category clears it on goals and takes it out of budgets). They never throw:
   a failure shows an error toast and the mutation resolves to `false`, so callers only
   decide whether to close their form. Bulk work (restore and import) calls the data layer
   directly and refreshes once, so it doesn't toast per row. `loadError` drives the retry screen in `Layout`. Toasts live here too.
+  Every change tells other open tabs (`BroadcastChannel`) to reload, so none writes stale data over a backup.
   Adding or deleting a transaction toasts with an **Undo** action (`Toast.action`) instead
   of asking first; batch callers pass `addTransaction(t, { quiet: true })` (and
   `saveBudget(b, { quiet: true })`) and report once.
@@ -82,7 +83,8 @@ for `src/`.
   - Automatic file (desktop Chromium, File System Access): the user picks a file once. Its
     handle lives in the separate `pace_backups` Dexie database (`shared/data/backupStore.ts`),
     and the file is rewritten 2 s after the data settles. After a reload the browser may need
-    an "Allow" (Home and Settings show it).
+    an "Allow" (Home and Settings show it). It is never written while a load has failed or the app
+    is empty, and a chosen file that holds entries the app doesn't is left alone unless confirmed.
   - Snapshots, in the same database: one a day, and one before every restore, import, clear
     or reset; the last 10 are kept. Those actions toast **Undo**, which restores the snapshot.
   - It calls `navigator.storage.persist()` once there is data.
@@ -97,7 +99,8 @@ for `src/`.
 - Data functions throw `DataError`; never return `[]` on error. List reads go through
   `fetchAllPages` because PostgREST silently caps a select at max-rows (1000 by default).
 - `initializeUserData` seeds 15 default categories and settings behind a keyed in-flight
-  promise guard (StrictMode double-mount used to race two seeds); preserve that guard.
+  promise guard (StrictMode double-mount used to race two seeds); preserve that guard. It seeds
+  categories only on a first run (no settings row) or when there are none, so deleted defaults stay deleted.
 
 ### Money
 
@@ -125,8 +128,9 @@ TanStack Table never loads before the login screen paints. Old `/#page` links ar
 rewritten by `migrateLegacyHashUrl` in `main.tsx`. `vercel.json` rewrites all paths to
 `index.html`.
 
-The router only mounts for a signed-in user. A password-recovery URL (`?type=recovery`,
-`code`, `token_hash`, or `access_token` in the hash) short-circuits to `ResetPasswordPage`.
+The router only mounts for a signed-in user. `ResetPasswordPage` shows only after Supabase's
+`PASSWORD_RECOVERY` event (`isRecovery` from `useAuth`), never from the URL alone. A page that
+throws shows `PageCrash` in its place, and `SheetGuard` contains the app-wide sheets (`app/CrashScreen.tsx`).
 
 ### Budget resolution
 
@@ -232,12 +236,12 @@ Used only when there is no own key. Two Supabase Edge Functions (Deno) under
   carries no user id.
 - Edge-function imports are pinned `npm:` specifiers (`npm:ai@x.y.z`); `Deno.serve`, not std.
 - `_shared/finance-context.ts` builds the prompt JSON: exact month totals, trend and
-  category spend from the `monthly_summary` SQL function, and exact budget spend over every
+  category spend from the `monthly_summary` SQL function (by pay cycle, up to the client's own date), and exact budget spend over every
   transaction in each active budget's range. `tx` is only a 60-row sample for flavour; the
   prompt forbids summing it.
 - `_shared/rate-limit.ts` enforces per-user daily caps and a global monthly ceiling via
-  `ai_usage` and the `record_ai_usage` / `ai_usage_calls_since` SQL functions (service role
-  only). It intentionally **fails open** when they are missing.
+  `ai_usage`. `reserveCall` counts a call in the `reserve_ai_call` SQL function before the model
+  runs, and **fails closed** on any error; `recordUsage` then only adds its tokens.
 - Clients validate every response with Zod and surface typed error codes (`unauthenticated |
   rate_limited | invalid_input | refused | provider_error | network`). Keep new AI endpoints
   on the same shape.

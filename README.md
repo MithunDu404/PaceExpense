@@ -190,7 +190,7 @@ Auth state is managed globally through `AuthContext`.
 - `sendPasswordReset` requests a reset email.
 - `updatePassword` updates the password while the user is in recovery mode.
 
-The app checks the browser URL for recovery parameters and shows the reset-password screen when a user comes from a recovery email.
+The reset-password screen shows when Supabase confirms the user came from a recovery email; the URL alone doesn't open it.
 
 ### App state
 

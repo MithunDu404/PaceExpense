@@ -4,8 +4,8 @@ import { Layout } from '@/app/Layout';
 import { pageFromPath, useGoToPage } from '@/app/paths';
 import { PageSkeleton } from '@/shared/ui/Skeleton';
 
-// Lazy so Recharts/TanStack Table (pulled in by these pages) never load
-// before the login screen paints.
+// Lazy so TanStack Table (pulled in by these pages) never loads before the
+// login screen paints.
 const DashboardPage = lazyRouteComponent(() => import('@/features/dashboard/DashboardPage'), 'DashboardPage');
 const PlansPage = lazyRouteComponent(() => import('@/features/plans/PlansPage'), 'PlansPage');
 

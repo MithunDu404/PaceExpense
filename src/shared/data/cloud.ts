@@ -55,7 +55,16 @@ export async function initializeUserData(userId: string): Promise<void> {
     return promise;
 }
 
+// Only a first run (no settings row) or an empty category list is seeded, so a
+// default the user deleted or renamed stays that way.
 async function seedUserData(userId: string): Promise<void> {
+    const { data: existingSettings, error: settingsError } = await supabase
+        .from('settings')
+        .select('user_id')
+        .eq('user_id', userId)
+        .maybeSingle();
+    check('Checking existing settings', settingsError);
+
     const { data: existing, error: catError } = await supabase
         .from('categories')
         .select('name')
@@ -72,17 +81,10 @@ async function seedUserData(userId: string): Promise<void> {
             ...c,
         }));
 
-    if (toInsert.length > 0) {
+    if (toInsert.length > 0 && (!existingSettings || existingNames.size === 0)) {
         const { error } = await supabase.from('categories').insert(toInsert);
         check('Seeding default categories', error);
     }
-
-    const { data: existingSettings, error: settingsError } = await supabase
-        .from('settings')
-        .select('user_id')
-        .eq('user_id', userId)
-        .maybeSingle();
-    check('Checking existing settings', settingsError);
 
     if (!existingSettings) {
         const { error } = await supabase.from('settings').insert({
@@ -193,6 +195,9 @@ export async function deleteCategory(userId: string, id: string): Promise<void> 
         .eq('id', id)
         .eq('user_id', userId);
     check('Deleting category', error);
+    for (const b of await getBudgets(userId)) {
+        if (b.categoryIds.includes(id)) await saveBudget(userId, { ...b, categoryIds: b.categoryIds.filter(c => c !== id) });
+    }
 }
 
 // ─── Budgets ──────────────────────────────────────────────────────────────
@@ -325,6 +330,11 @@ export async function deleteGoal(userId: string, id: string): Promise<void> {
     check('Deleting goal', error);
 }
 
+export async function saveCycleStart(userId: string, settings: AppSettings, budgets: Budget[]): Promise<void> {
+    await saveSettings(userId, settings);
+    for (const b of budgets) await saveBudget(userId, b);
+}
+
 // ─── Data wipe ────────────────────────────────────────────────────────────
 export async function clearAllUserData(userId: string): Promise<void> {
     const results = await Promise.all([
@@ -339,6 +349,8 @@ export async function clearAllCategories(userId: string): Promise<void> {
     const { error } = await supabase.from('categories').delete().eq('user_id', userId);
     check('Clearing categories', error);
 }
+
+export const restoreIsAtomic = false;
 
 // Not atomic over the network: rows go in one at a time, in order, so budgets
 // keep their creation order. The caller snapshots first.
@@ -368,8 +380,10 @@ const _dataLayerCheck: DataLayer = {
     deleteGoal,
     getSettings,
     saveSettings,
+    saveCycleStart,
     clearAllUserData,
     clearAllCategories,
+    restoreIsAtomic,
     restoreUserData,
 };
 void _dataLayerCheck;

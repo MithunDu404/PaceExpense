@@ -144,7 +144,7 @@ export function BackupSection() {
                                 ? <>Rewrites <span className="text-ink-dim">{autoFile.name}</span> a moment after every change.</>
                                 : autoFile
                                     ? <>Paused: the browser needs your OK to keep writing <span className="text-ink-dim">{autoFile.name}</span>.</>
-                                    : 'Pick a file once, ideally inside a Google Drive or OneDrive folder, and Pace keeps it current.'}
+                                    : 'Name a new file once, ideally inside a Google Drive or OneDrive folder, and Pace keeps it current. To load an existing backup, use Restore from a file instead.'}
                         </p>
                     </div>
                     <div className="flex gap-2 shrink-0">

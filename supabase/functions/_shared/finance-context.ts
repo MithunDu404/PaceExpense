@@ -48,7 +48,10 @@ export type MonthlySummaryRow = {
 export type FinanceContextPayload = {
   meta: {
     generatedAt: string;
+    /** The budgeting month today falls in, named after the month it starts in. */
     month: string;
+    from: string;
+    to: string;
   };
   /** Exact totals for meta.month, computed in Postgres over every transaction. */
   summary: {
@@ -116,6 +119,20 @@ function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** The user's own date, which near midnight isn't the server's. Anything that
+ * can't be today somewhere in the world is ignored. */
+export function localToday(value: unknown, now = new Date()): string {
+  const near = [-1, 0, 1].map((days) => isoDate(new Date(now.getTime() + days * 86_400_000)));
+  return typeof value === 'string' && near.includes(value) ? value : isoDate(now);
+}
+
+/** The last `count` budgeting months up to the one holding `today`, oldest first. */
+export function recentPeriods(today: string, startDay: number, count: number): string[] {
+  const [year, month, day] = today.split('-').map(Number);
+  const current = day >= startDay ? month - 1 : month - 2;
+  return Array.from({ length: count }, (_, index) => monthKey(new Date(Date.UTC(year, current - (count - 1 - index), 1))));
+}
+
 export function normalizeDescription(description: string): string {
   return description
     .toLowerCase()
@@ -134,8 +151,11 @@ export function budgetRange(budget: BudgetRow, startDay: number): { start: strin
     return { start: budget.start_date, end: budget.end_date };
   }
   if (!budget.month) return null;
-  const [year, month] = budget.month.split('-').map(Number);
-  if (!year || !month) return null;
+  return /^\d{4}-\d{2}$/.test(budget.month) ? periodRange(budget.month, startDay) : null;
+}
+
+function periodRange(key: string, startDay: number): { start: string; end: string } {
+  const [year, month] = key.split('-').map(Number);
   return {
     start: isoDate(new Date(Date.UTC(year, month - 1, startDay))),
     end: isoDate(new Date(Date.UTC(year, month, startDay - 1))),
@@ -276,17 +296,19 @@ async function transactionsBetween(
 export async function buildFinanceContextPayload(
   supabase: SupabaseClient,
   userId: string,
-  generatedAt = new Date(),
+  today: string,
 ): Promise<FinanceContextPayload> {
-  const today = isoDate(generatedAt);
-  const months = Array.from({ length: TREND_MONTHS }, (_, index) => {
-    const date = new Date(Date.UTC(generatedAt.getUTCFullYear(), generatedAt.getUTCMonth() - (TREND_MONTHS - 1 - index), 1));
-    return monthKey(date);
-  });
-  const trendStart = `${months[0]}-01`;
+  const settingsRow = check(
+    'Loading settings',
+    await supabase.from('settings').select('cycle_start_day').eq('user_id', userId).maybeSingle(),
+  ) as { cycle_start_day: number } | null;
+  const startDay = settingsRow?.cycle_start_day ?? 1;
+  const months = recentPeriods(today, startDay, TREND_MONTHS);
+  const trendStart = periodRange(months[0], startDay).start;
+  const period = periodRange(months[months.length - 1], startDay);
 
-  const [summaryRes, recentRes, budgetsRes, goalsRes, categoriesRes, settingsRes] = await Promise.all([
-    supabase.rpc('monthly_summary', { p_from: trendStart, p_to: today }),
+  const [summaryRes, recentRes, budgetsRes, goalsRes, categoriesRes] = await Promise.all([
+    supabase.rpc('monthly_summary', { p_from: trendStart, p_to: today, p_start_day: startDay }),
     supabase
       .from('transactions')
       .select('id, amount, type, category_id, description, date')
@@ -308,11 +330,6 @@ export async function buildFinanceContextPayload(
       .from('categories')
       .select('id, name')
       .eq('user_id', userId),
-    supabase
-      .from('settings')
-      .select('cycle_start_day')
-      .eq('user_id', userId)
-      .maybeSingle(),
   ]);
 
   const summaryRows = check('Loading monthly summary', summaryRes) as MonthlySummaryRow[];
@@ -320,8 +337,6 @@ export async function buildFinanceContextPayload(
   const budgets = check('Loading budgets', budgetsRes) as BudgetRow[];
   const goals = check('Loading goals', goalsRes) as GoalRow[];
   const categories = check('Loading categories', categoriesRes) as CategoryRow[];
-  const settingsRow = check('Loading settings', settingsRes) as { cycle_start_day: number } | null;
-  const startDay = settingsRow?.cycle_start_day ?? 1;
   const categoryMap = new Map(categories.map((category) => [category.id, category.name]));
 
   const activeBudgets = budgets.filter((budget) => isBudgetActive(budget, today, startDay));
@@ -375,8 +390,10 @@ export async function buildFinanceContextPayload(
 
   return {
     meta: {
-      generatedAt: generatedAt.toISOString(),
+      generatedAt: new Date().toISOString(),
       month: months[months.length - 1],
+      from: period.start,
+      to: period.end,
     },
     summary: {
       income: current.i,

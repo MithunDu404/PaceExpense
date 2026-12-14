@@ -4,6 +4,7 @@ import {
     LockKeyhole, LockKeyholeOpen, Plus, Sun, Moon, Monitor, AlertTriangle, Eye, EyeOff, MessageCircle, type LucideIcon,
 } from 'lucide-react';
 import { NavLink } from '@/app/NavLink';
+import { SheetGuard } from '@/app/CrashScreen';
 import { useAuth } from '@/shared/context/AuthContext';
 import { useApp } from '@/shared/context/AppContext';
 import { useTheme, type ThemePreference } from '@/shared/context/ThemeContext';
@@ -233,12 +234,18 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
             </div>
 
             <IncomePinModal isOpen={incomePinOpen} onClose={() => setIncomePinOpen(false)} />
-            <AddSheet isOpen={addOpen} onClose={() => setAddOpen(false)} onCapture={start => { setAddOpen(false); setCapture(start); }} />
-            <QuickCapture start={capture} onClose={() => setCapture(null)} />
+            <SheetGuard onClose={() => setAddOpen(false)}>
+                <AddSheet isOpen={addOpen} onClose={() => setAddOpen(false)} onCapture={start => { setAddOpen(false); setCapture(start); }} />
+            </SheetGuard>
+            <SheetGuard onClose={() => setCapture(null)}>
+                <QuickCapture start={capture} onClose={() => setCapture(null)} />
+            </SheetGuard>
             {ai.text && ask.used && (
-                <Suspense fallback={null}>
-                    <AssistantSheet isOpen={ask.open} question={ask.question} onClose={() => setAsk(a => ({ ...a, open: false, question: null }))} />
-                </Suspense>
+                <SheetGuard onClose={() => setAsk({ open: false, question: null, used: false })}>
+                    <Suspense fallback={null}>
+                        <AssistantSheet isOpen={ask.open} question={ask.question} onClose={() => setAsk(a => ({ ...a, open: false, question: null }))} />
+                    </Suspense>
+                </SheetGuard>
             )}
 
             <nav aria-label="Bottom" className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-canvas/95 backdrop-blur border-t border-line grid grid-cols-5 items-center pt-1.5 safe-bottom">

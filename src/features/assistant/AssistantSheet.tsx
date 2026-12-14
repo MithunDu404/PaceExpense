@@ -191,15 +191,22 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
         if (failed.question) send.mutate(failed.question);
     };
 
+    // The card as it is now: the one a button was drawn with may have been applied since.
+    const current = (cardId: string) => queryClient.getQueryData<Bubble[]>(queryKey)?.flatMap(m => m.cards ?? []).find(c => c.id === cardId);
+
     const applyCard = async (card: Card) => {
+        const state = current(card.id)?.state;
+        if (state !== 'ready' && state !== 'failed') return;
         updateCard(card.id, { state: 'applying' });
         const undo = await apply(card, fresh());
         updateCard(card.id, undo ? { state: 'applied', undo } : { state: 'failed' });
     };
 
     const undoCard = async (card: Card) => {
-        if (!card.undo) return;
-        if (await card.undo()) updateCard(card.id, { state: 'undone', undo: undefined });
+        const undo = current(card.id)?.undo;
+        if (!undo) return;
+        updateCard(card.id, { undo: undefined });
+        updateCard(card.id, (await undo()) ? { state: 'undone' } : { undo });
     };
 
     const { mutate } = send;
@@ -334,7 +341,7 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
                                                     />
                                                 ))}
                                                 {ready.length > 1 && (
-                                                    <Button size="sm" variant="secondary" onClick={async () => { for (const c of ready) await applyCard(c); }}>
+                                                    <Button size="sm" variant="secondary" loading={m.cards.some(c => c.state === 'applying')} onClick={async () => { for (const c of ready) await applyCard(c); }}>
                                                         Apply all {ready.length}
                                                     </Button>
                                                 )}

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { format } from 'date-fns';
 import { Camera, FileSpreadsheet, Mic, Square } from 'lucide-react';
 import { useApp } from '@/shared/context/AppContext';
 import { useAiReady } from '@/shared/ai/aiConfig';
 import { useVoice } from '@/shared/hooks/useVoice';
 import { imageToDataUrl } from '@/shared/lib/image';
 import { parseCaptureTextLocally } from '@/features/capture/captureParse';
-import { captureFromImage, captureFromStatement, captureFromText } from '@/features/capture/aiCapture';
+import { captureFromImage, captureFromStatement, captureFromText, cleanDrafts } from '@/features/capture/aiCapture';
 import { parseCaptureTextRemote } from '@ai-impl';
 import type { DraftTransaction } from '@/shared/types/capture';
 import { CaptureReviewSheet } from '@/features/capture/CaptureReviewSheet';
@@ -87,7 +88,7 @@ export function QuickCapture({ start, onClose }: { start: CaptureStart | null; o
         await run('Reading…', async signal => {
             let drafts: DraftTransaction[];
             try {
-                drafts = ai.own ? await captureFromText(trimmed, ctx, signal) : await parseCaptureTextRemote(trimmed);
+                drafts = ai.own ? await captureFromText(trimmed, ctx, signal) : cleanDrafts(await parseCaptureTextRemote(trimmed), ctx, format(new Date(), 'yyyy-MM-dd'));
             } catch (err) {
                 if (signal.aborted || local.drafts.length === 0) throw err;
                 addToast(`${err instanceof Error ? err.message : String(err)} Showing what Pace read on its own.`, 'info');

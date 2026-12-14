@@ -25,6 +25,7 @@ npm run build && npm run build:cloud   # dist/ (offline PWA) and dist-cloud/
 - `AppContext` mutations never throw: they toast the error and resolve to `false`. Check the result before closing a form.
 - New DB field: migration + `src/shared/types/database.ts` (`npm run db:types`) + both mappers in `src/shared/data/cloud.ts` and `local.ts`.
 - Schema changes go in a new file in `supabase/migrations/`; never edit an applied one.
+- CI is pinned to `ubuntu-24.04`: Playwright 1.60 can't install Chromium on 26.04. `e2e/safety.spec.ts` covers ways to lose data; extend it when touching backups or seeding.
 - Edge functions: pinned `npm:` imports; models named only in `supabase/functions/_shared/llm.ts` (defaults must stay free-tier). Deno rejects npm versions younger than 24 h.
 - AI uses the owner's own keys from Settings: call models only through `completeJson` in `src/shared/ai/openrouter.ts`, gate UI on `useAiReady()`, and keep defaults free. Cloud-only endpoints go through `src/shared/ai/edgeFunction.ts` (it loads Supabase: never import it from offline code).
 - `src/features/capture/captureParse.ts` decides when the AI is skipped. If it might be wrong, it must return low confidence; add a test for every phrase you teach it.

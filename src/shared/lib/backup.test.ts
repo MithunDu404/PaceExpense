@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupDue, backupFileName, buildBackup, fingerprint, validateBackup, type BackupData } from '@/shared/lib/backup';
+import { backupDue, backupFileName, buildBackup, fingerprint, onlyInFile, validateBackup, type BackupData } from '@/shared/lib/backup';
 
 const data: BackupData = {
     transactions: [{ id: 't1', amount: 120, type: 'expense', categoryId: 'c1', description: 'Lunch', date: '2026-12-10' }],
@@ -58,5 +58,21 @@ describe('backupDue', () => {
 
     it('names files by local date', () => {
         expect(backupFileName(new Date(2026, 0, 5, 23, 30))).toBe('pace-backup-2026-01-05.json');
+    });
+
+    it('counts what writing over a chosen file would lose', () => {
+        const file = JSON.stringify(buildBackup(data));
+        expect(onlyInFile(file, data)).toBe(0);
+        expect(onlyInFile(file, { ...data, transactions: [] })).toBe(1);
+        expect(onlyInFile('', data)).toBe(0);
+        expect(onlyInFile('{"a":1}', data)).toBe(0);
+    });
+
+    it('refuses dates and goals the app could not show', () => {
+        expect(validateBackup({ ...data, goals: [{}] })).toEqual({ ok: false, reason: 'a goal is damaged.' });
+        expect(validateBackup({ ...data, transactions: [{ ...data.transactions[0], date: '2026-02-30' }] })).toEqual({ ok: false, reason: 'transaction 1 is damaged.' });
+        expect(validateBackup({ ...data, budgets: [{ ...data.budgets[0], month: 'soon' }] })).toEqual({ ok: false, reason: 'a budget is damaged.' });
+        const undated = validateBackup({ ...data, exportDate: 'junk' });
+        expect(undated.ok && undated.value.exportDate).toBe('');
     });
 });

@@ -1,15 +1,18 @@
 import { useMemo } from 'react';
+import { z } from 'zod';
 import type { ChatChart } from '@/shared/types/chat';
 import { Money } from '@/shared/ui/Money';
 
 const CHART_TAG = /\[CHART_DATA:\s*(\{.*\})\s*\]/s;
+
+const chartSchema = z.object({ data: z.array(z.object({ name: z.string(), value: z.coerce.number() })) });
 
 /** The cloud function still sends its breakdown as a tag inside the text. */
 function liftChartTag(text: string): { text: string; chart: ChatChart | null } {
     const tag = text.match(CHART_TAG);
     if (!tag) return { text, chart: null };
     try {
-        return { text: text.replace(CHART_TAG, '').trim(), chart: JSON.parse(tag[1]) as ChatChart };
+        return { text: text.replace(CHART_TAG, '').trim(), chart: chartSchema.parse(JSON.parse(tag[1])) };
     } catch (err) {
         console.warn('Unreadable chart in a reply', err);
         return { text: text.replace(CHART_TAG, '').trim(), chart: null };
