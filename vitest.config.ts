@@ -9,7 +9,7 @@ export default defineConfig({
     alias: { '@/': `${path.resolve(__dirname, 'src')}/` },
   },
   test: {
-    include: ['src/**/*.test.ts', 'supabase/functions/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'server/**/*.test.ts'],
     environment: 'node',
   },
 });

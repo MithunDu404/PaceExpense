@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 // The card an agent's app shows in the chat (src/agent/card.html), in a frame as
 // strict as MCP Apps hosts use: no forms, no network. The host and server are
-// played here; supabase/tests/agent.test.ts covers the real server's side.
+// played here; server/mcp.test.ts covers the real server's side.
 
 const entry = (over = {}) => ({
     id: 'aaaaaaa1', type: 'expense', amount: 200, shown: '₹200', description: 'Auto <b>to</b> office',

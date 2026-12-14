@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CommitResult, Commit, Snapshot, Store, UserData } from '../../supabase/functions/pace-mcp/contract';
+import type { CommitResult, Commit, Snapshot, Store, UserData } from '@/agent/contract';
 import { agent } from '@/agent';
 import { buildCtx, guessCategory, matchName, readDay, readMonth, readRange } from '@/agent/context';
 

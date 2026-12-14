@@ -11,8 +11,7 @@ node_modules
 dist
 dist-ssr
 dist-cloud
-supabase/functions/pace-mcp/core.js
-supabase/functions/pace-mcp/server.js
+server/build
 *.local
 
 # Editor directories and files
@@ -32,8 +31,7 @@ supabase/functions/pace-mcp/server.js
 venv/
 graphify-out
 
-.branches
-.temp
+.vercel
 
 Skills/
 .agents
@@ -42,3 +40,4 @@ Skills/
 test-results
 playwright-report
 coverage
+.neon

@@ -4,56 +4,44 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { neonUrls } from './server/neon.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/** The account build is a blank page without these, so stop the build instead. */
-function checkSupabaseEnv(mode: string) {
-  const env = loadEnv(mode, __dirname, 'VITE_');
-  const url = env.VITE_SUPABASE_URL ?? '';
-  const key = env.VITE_SUPABASE_ANON_KEY ?? '';
-  if (!URL.canParse(url)) throw new Error('VITE_SUPABASE_URL is missing or is not a web address. Copy the Project URL from Supabase.');
-  if (!key) throw new Error('VITE_SUPABASE_ANON_KEY is missing. Copy the publishable key from Supabase.');
-  const role = key.split('.').length === 3 ? JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString()).role : undefined;
-  if (key.startsWith('sb_secret_') || role === 'service_role') {
-    throw new Error('VITE_SUPABASE_ANON_KEY holds a secret key, which every visitor could read. Use the publishable key, and replace the secret one in Supabase.');
-  }
+/** Sends /api/auth and /api/data on to Neon, as vercel.ts does for the published app. */
+function neonProxy(mode: string) {
+  const { data, auth } = neonUrls(loadEnv(mode, __dirname, 'NEON_').NEON_DATA_API_URL);
+  const to = (from: string, url: string) => {
+    const { origin, pathname } = new URL(url);
+    return { target: origin, changeOrigin: true, rewrite: (p: string) => p.replace(from, pathname) };
+  };
+  return { '/api/auth': to('/api/auth', auth), '/api/data': to('/api/data', data) };
 }
 
-/** Lets the browser fetch the text fonts, and reach Supabase, before it has read the CSS and the script. */
-function headHints(supabaseUrl?: string): PluginOption {
-  return {
-    name: 'pace-head-hints',
-    transformIndexHtml: {
-      order: 'post',
-      handler: (_html, { bundle }) => [
-        ...Object.keys(bundle ?? {}).filter(f => /plex-sans-latin(-ext)?-wght-normal.*\.woff2$/.test(f))
-          .map(f => ({ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', href: `/${f}`, crossorigin: '' }, injectTo: 'head' as const })),
-        ...(supabaseUrl ? [{ tag: 'link', attrs: { rel: 'preconnect', href: supabaseUrl, crossorigin: '' }, injectTo: 'head-prepend' as const }] : []),
-      ],
-    },
-  };
-}
+/** Lets the browser fetch the text fonts before it has read the CSS. */
+const fontHints: PluginOption = {
+  name: 'pace-font-hints',
+  transformIndexHtml: {
+    order: 'post',
+    handler: (_html, { bundle }) => Object.keys(bundle ?? {}).filter(f => /plex-sans-latin(-ext)?-wght-normal.*\.woff2$/.test(f))
+      .map(f => ({ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', href: `/${f}`, crossorigin: '' }, injectTo: 'head' as const })),
+  },
+};
 
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => {
   const isOffline = mode === 'offline';
-  if (!isOffline && command === 'build') checkSupabaseEnv(mode);
+  const proxy = isOffline || command === 'build' ? undefined : neonProxy(mode);
 
-  const manualChunks: Record<string, string[]> = isOffline
-    ? {
-        tanstack: ['@tanstack/react-query'],
-        dexie: ['dexie'],
-      }
-    : {
-        supabase: ['@supabase/supabase-js'],
-        tanstack: ['@tanstack/react-query'],
-      };
+  const manualChunks: Record<string, string[]> = {
+    tanstack: ['@tanstack/react-query'],
+    ...(isOffline && { dexie: ['dexie'] }),
+  };
 
   const plugins: PluginOption[] = [
     react(),
     tailwindcss(),
-    headHints(isOffline ? undefined : loadEnv(mode, __dirname, 'VITE_').VITE_SUPABASE_URL),
+    fontHints,
   ];
 
   plugins.push(
@@ -80,6 +68,7 @@ export default defineConfig(({ mode, command }) => {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         // Alphabets the app itself never shows; a browser that meets one fetches it then.
         globIgnores: ['**/*-{cyrillic,cyrillic-ext,greek,vietnamese}-*'],
+        navigateFallbackDenylist: [/^\/api\//],
       },
     })
   );
@@ -94,12 +83,11 @@ export default defineConfig(({ mode, command }) => {
         '@auth-impl': isOffline
           ? path.resolve(__dirname, 'src/shared/context/auth/LocalAuth.tsx')
           : path.resolve(__dirname, 'src/shared/context/auth/CloudAuth.tsx'),
-        '@ai-impl': isOffline
-          ? path.resolve(__dirname, 'src/shared/ai/stub.ts')
-          : path.resolve(__dirname, 'src/shared/ai/cloud.ts'),
       },
     },
     plugins,
+    server: { proxy },
+    preview: { proxy },
     build: {
       outDir: isOffline ? 'dist' : 'dist-cloud',
       rollupOptions: {

@@ -1,5 +1,5 @@
 import { addDays, differenceInCalendarDays, parseISO } from 'date-fns';
-import type { Change, Commit } from '../../supabase/functions/pace-mcp/contract';
+import type { Change, Commit } from '@/agent/contract';
 import type { Budget, Category, Goal, Transaction } from '@/shared/types';
 import { fromBudget, fromCategory, fromGoal, fromTransaction, type fromSettings } from '@/shared/data/rows';
 import { budgetInterval, resolveTransactionBudget, swapCategory } from '@/shared/lib/budgets';

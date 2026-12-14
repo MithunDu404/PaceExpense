@@ -1,5 +1,5 @@
 import { addDays, format, isValid, parseISO, startOfWeek } from 'date-fns';
-import type { Snapshot, UserData } from '../../supabase/functions/pace-mcp/contract';
+import type { Snapshot, UserData } from '@/agent/contract';
 import type { AppSettings, Budget, Category, Goal, Transaction } from '@/shared/types';
 import { DEFAULT_SETTINGS } from '@/shared/data/types';
 import {

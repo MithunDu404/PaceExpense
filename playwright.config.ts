@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Runs against the offline (Dexie) build: no Supabase project or secrets are
+// Runs against the offline (Dexie) build: no Neon project is
 // needed, so the same suite works locally and in CI.
 const PORT = 4173;
 

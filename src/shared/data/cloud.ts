@@ -1,4 +1,4 @@
-import { supabase } from '@/shared/lib/supabase';
+import { change, remove, rpc, save, select } from '@/shared/lib/neon';
 import { isNetworkError, NO_CONNECTION } from '@/shared/lib/network';
 import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type AgentAccess, type DataLayer, type RestoreData, type UserData } from '@/shared/data/types';
@@ -11,14 +11,19 @@ import {
 export { DEFAULT_CATEGORIES, savedCopy };
 
 export class DataError extends Error {
-    constructor(operation: string, cause: { message: string }) {
-        super(isNetworkError(cause.message) ? NO_CONNECTION : `${operation} failed: ${cause.message}`);
+    constructor(operation: string, cause: unknown) {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        super(message === NO_CONNECTION || isNetworkError(message) ? NO_CONNECTION : `${operation} failed: ${message}`, { cause });
         this.name = 'DataError';
     }
 }
 
-function check(operation: string, error: { message: string } | null): void {
-    if (error) throw new DataError(operation, error);
+async function run<T>(operation: string, work: Promise<T>): Promise<T> {
+    try {
+        return await work;
+    } catch (err) {
+        throw new DataError(operation, err);
+    }
 }
 
 // ─── New user initialization ───────────────────────────────────────────────
@@ -42,29 +47,25 @@ async function initializeUserData(userId: string): Promise<void> {
 // Only a first run (no settings row) or an empty category list is seeded, so a
 // default the user deleted or renamed stays that way.
 async function seedUserData(userId: string): Promise<void> {
-    const [settings, categories] = await Promise.all([
-        supabase.from('settings').select('user_id').eq('user_id', userId).maybeSingle(),
-        supabase.from('categories').select('name').eq('user_id', userId),
-    ]);
-    check('Checking existing settings', settings.error);
-    check('Checking existing categories', categories.error);
+    const mine = { user_id: `eq.${userId}` };
+    const [settings, categories] = await run('Checking for existing data', Promise.all([
+        select('settings', { select: 'user_id', ...mine }),
+        select<{ name: string }>('categories', { select: 'name', ...mine }),
+    ]));
 
-    const taken = new Set((categories.data ?? []).map(c => c.name.trim().toLowerCase()));
-    if (!settings.data || taken.size === 0) {
+    const taken = new Set(categories.map(c => c.name.trim().toLowerCase()));
+    if (settings.length === 0 || taken.size === 0) {
         const now = Date.now();
         const toInsert = DEFAULT_CATEGORIES
             .filter(c => !taken.has(c.name.trim().toLowerCase()))
             // Spaced out so the list keeps this order.
             .map((c, i) => ({ id: crypto.randomUUID(), user_id: userId, ...c, created_at: new Date(now + i * 10).toISOString() }));
-        const { error } = await supabase.from('categories').insert(toInsert);
-        check('Seeding default categories', error);
+        await run('Adding the default categories', save('categories', toInsert));
     }
 
-    if (!settings.data) {
+    if (settings.length === 0) {
         // Another device opening for the first time at the same moment may have won.
-        const { error } = await supabase.from('settings')
-            .upsert({ user_id: userId, ...fromSettings(DEFAULT_SETTINGS) }, { onConflict: 'user_id', ignoreDuplicates: true });
-        check('Seeding default settings', error);
+        await run('Adding the default settings', save('settings', { user_id: userId, ...fromSettings(DEFAULT_SETTINGS) }, 'keep'));
     }
 }
 
@@ -79,9 +80,7 @@ interface DataReply {
 }
 
 async function readAll(known: number | null): Promise<DataReply | null> {
-    const { data, error } = await supabase.rpc('my_data', known === null ? {} : { p_known: known });
-    check('Loading your data', error);
-    const reply = data as unknown as DataReply | Pick<DataReply, 'revision'>;
+    const reply = await run('Loading your data', rpc<DataReply | Pick<DataReply, 'revision'>>('my_data', { p_known: known }));
     return 'transactions' in reply ? reply : null;
 }
 
@@ -103,20 +102,18 @@ export async function loadUserData(userId: string, known: number | null): Promis
 
 // ─── Transactions ──────────────────────────────────────────────────────────
 export async function saveTransaction(userId: string, transaction: Transaction): Promise<void> {
-    const { error } = await supabase.from('transactions').upsert({ user_id: userId, ...fromTransaction(transaction) });
-    check('Saving transaction', error);
+    await run('Saving transaction', save('transactions', { user_id: userId, ...fromTransaction(transaction) }));
 }
 
 export async function addTransactions(userId: string, transactions: Transaction[]): Promise<void> {
     const now = Date.now();
-    const { error } = await supabase.from('transactions')
-        .upsert(transactions.map((t, i) => ({ user_id: userId, ...fromTransaction(t), created_at: new Date(now + i).toISOString() })));
-    check('Saving entries', error);
+    await run('Saving entries', save('transactions', transactions.map((t, i) => (
+        { user_id: userId, ...fromTransaction(t), created_at: new Date(now + i).toISOString() }
+    ))));
 }
 
 export async function saveTransactions(userId: string, transactions: Transaction[]): Promise<void> {
-    const { error } = await supabase.from('transactions').upsert(transactions.map(t => ({ user_id: userId, ...fromTransaction(t) })));
-    check('Saving entries', error);
+    await run('Saving entries', save('transactions', transactions.map(t => ({ user_id: userId, ...fromTransaction(t) }))));
 }
 
 // The ids travel in the address, which has a length limit.
@@ -124,61 +121,45 @@ const IDS_PER_REQUEST = 100;
 
 export async function deleteTransactions(userId: string, ids: string[]): Promise<void> {
     for (let i = 0; i < ids.length; i += IDS_PER_REQUEST) {
-        const { error } = await supabase.from('transactions').delete().in('id', ids.slice(i, i + IDS_PER_REQUEST)).eq('user_id', userId);
-        check('Deleting entries', error);
+        const some = ids.slice(i, i + IDS_PER_REQUEST).join(',');
+        await run('Deleting entries', remove('transactions', { id: `in.(${some})`, user_id: `eq.${userId}` }));
     }
 }
 
 // ─── Categories ───────────────────────────────────────────────────────────
 export async function saveCategory(userId: string, category: Category): Promise<void> {
-    const { error } = await supabase.from('categories').upsert({ user_id: userId, ...fromCategory(category) });
-    check('Saving category', error);
+    await run('Saving category', save('categories', { user_id: userId, ...fromCategory(category) }));
 }
 
 export async function deleteCategory(_userId: string, id: string, moveTo?: string): Promise<void> {
-    const { error } = await supabase.rpc('delete_category', { p_id: id, p_move_to: moveTo });
-    check('Deleting category', error);
+    await run('Deleting category', rpc('delete_category', { p_id: id, p_move_to: moveTo }));
 }
 
 // ─── Budgets ──────────────────────────────────────────────────────────────
 export async function saveBudget(userId: string, budget: Budget): Promise<void> {
-    const { error } = await supabase.from('budgets').upsert({ user_id: userId, ...fromBudget(budget) });
-    check('Saving budget', error);
+    await run('Saving budget', save('budgets', { user_id: userId, ...fromBudget(budget) }));
 }
 
 export async function deleteBudget(userId: string, id: string): Promise<void> {
-    const { error } = await supabase
-        .from('budgets')
-        .delete()
-        .eq('id', id)
-        .eq('user_id', userId);
-    check('Deleting budget', error);
+    await run('Deleting budget', remove('budgets', { id: `eq.${id}`, user_id: `eq.${userId}` }));
 }
 
 // ─── Settings ─────────────────────────────────────────────────────────────
 export async function saveSettings(userId: string, settings: AppSettings): Promise<void> {
-    const { error } = await supabase.from('settings').upsert({ user_id: userId, ...fromSettings(settings), updated_at: new Date().toISOString() });
-    check('Saving settings', error);
+    await run('Saving settings', save('settings', { user_id: userId, ...fromSettings(settings), updated_at: new Date().toISOString() }));
 }
 
 // ─── Goals ─────────────────────────────────────────────────────────────
 export async function saveGoal(userId: string, goal: Goal): Promise<void> {
-    const { error } = await supabase.from('goals').upsert({ user_id: userId, ...fromGoal(goal) });
-    check('Saving goal', error);
+    await run('Saving goal', save('goals', { user_id: userId, ...fromGoal(goal) }));
 }
 
 export async function deleteGoal(userId: string, id: string): Promise<void> {
-    const { error } = await supabase
-        .from('goals')
-        .delete()
-        .eq('id', id)
-        .eq('user_id', userId);
-    check('Deleting goal', error);
+    await run('Deleting goal', remove('goals', { id: `eq.${id}`, user_id: `eq.${userId}` }));
 }
 
 export async function saveCycleStart(_userId: string, settings: AppSettings, budgets: Budget[]): Promise<void> {
-    const { error } = await supabase.rpc('save_cycle_start', { p_settings: fromSettings(settings), p_budgets: budgets.map(fromBudget) });
-    check('Saving your month', error);
+    await run('Saving your month', rpc('save_cycle_start', { p_settings: fromSettings(settings), p_budgets: budgets.map(fromBudget) }));
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -199,7 +180,7 @@ export async function restoreUserData(_userId: string, data: RestoreData): Promi
     };
     const budgetIds = new Set(data.budgets.map(b => b.id));
     const categoryIds = new Set(data.categories.map(c => c.id));
-    const { error } = await supabase.rpc('restore_user_data', {
+    await run('Restoring', rpc('restore_user_data', {
         p_data: {
             categories: data.categories.map((c, i) => ({ ...fromCategory(c), id: uuid(c.id), created_at: stamp(i) })),
             budgets: data.budgets.map((b, i) => ({ ...fromBudget(b), id: uuid(b.id), category_ids: b.categoryIds.map(uuid), created_at: stamp(i) })),
@@ -213,27 +194,42 @@ export async function restoreUserData(_userId: string, data: RestoreData): Promi
             })),
             settings: [fromSettings(data.settings)],
         },
-    });
-    check('Restoring', error);
+    }));
 }
 
 // ─── Changes made elsewhere ───────────────────────────────────────────────
-/** Calls back when the voice agent changes something, and whenever the app
- * comes back into view or online, since another device may have changed things too. */
-export function watchChanges(userId: string, onChange: () => void): () => void {
-    const channel = supabase
-        .channel(`agent-changes-${userId}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'agent_changes', filter: `user_id=eq.${userId}` }, onChange)
-        .subscribe();
-    const onVisible = () => {
-        if (document.visibilityState === 'visible') onChange();
+const CHECK_EVERY_MS = 20_000;
+const LEFT_ALONE_MS = 10 * 60_000;
+
+/** Calls back whenever the voice agent or another device may have changed something:
+ * when the app comes back into view or online, and every little while as it is used.
+ * Left alone it stops, so an open tab doesn't keep the database awake all day. */
+export function watchChanges(_userId: string, onChange: () => void): () => void {
+    let lastUsed = Date.now();
+    const leftAlone = () => Date.now() - lastUsed > LEFT_ALONE_MS;
+    const onUse = () => {
+        const back = leftAlone();
+        lastUsed = Date.now();
+        if (back) onChange();
     };
+    const onVisible = () => {
+        if (document.visibilityState !== 'visible') return;
+        lastUsed = Date.now();
+        onChange();
+    };
+    const timer = setInterval(() => {
+        if (document.visibilityState === 'visible' && navigator.onLine && !leftAlone()) onChange();
+    }, CHECK_EVERY_MS);
     document.addEventListener('visibilitychange', onVisible);
+    document.addEventListener('pointerdown', onUse);
+    document.addEventListener('keydown', onUse);
     window.addEventListener('online', onChange);
     return () => {
-        window.removeEventListener('online', onChange);
+        clearInterval(timer);
         document.removeEventListener('visibilitychange', onVisible);
-        void supabase.removeChannel(channel);
+        document.removeEventListener('pointerdown', onUse);
+        document.removeEventListener('keydown', onUse);
+        window.removeEventListener('online', onChange);
     };
 }
 
@@ -243,48 +239,43 @@ async function sha256(text: string): Promise<string> {
     return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-const region = import.meta.env.VITE_SUPABASE_REGION as string | undefined;
+interface KeyRow { id: string; name: string; show_income: boolean; created_at: string; last_used_at: string | null }
+interface ChangeRow { id: string; agent: string; summary: string; created_at: string; undone_at: string | null }
 
 export const agentAccess: AgentAccess | null = {
-    url: `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/pace-mcp${region ? `?forceFunctionRegion=${region}` : ''}`,
+    url: `${window.location.origin}/api/mcp`,
 
     async listKeys() {
-        const { data, error } = await supabase.from('agent_keys').select('id, name, show_income, created_at, last_used_at').order('created_at');
-        check('Loading agent keys', error);
-        return (data ?? []).map(k => ({ id: k.id, name: k.name, showIncome: k.show_income, createdAt: k.created_at, lastUsedAt: k.last_used_at }));
+        const keys = await run('Loading agent keys', select<KeyRow>('agent_keys', { select: 'id,name,show_income,created_at,last_used_at', order: 'created_at' }));
+        return keys.map(k => ({ id: k.id, name: k.name, showIncome: k.show_income, createdAt: k.created_at, lastUsedAt: k.last_used_at }));
     },
 
     async createKey(name) {
         const secret = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
         const key = `pace_${secret}`;
-        const { error } = await supabase.from('agent_keys').insert({
+        await run('Creating the key', save('agent_keys', {
             name, key_hash: await sha256(key), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        });
-        check('Creating the key', error);
+        }));
         return key;
     },
 
     async setShowIncome(id, showIncome) {
-        const { error } = await supabase.from('agent_keys').update({ show_income: showIncome }).eq('id', id);
-        check('Saving', error);
+        await run('Saving', change('agent_keys', { id: `eq.${id}` }, { show_income: showIncome }));
     },
 
     async removeKey(id) {
-        const { error } = await supabase.from('agent_keys').delete().eq('id', id);
-        check('Removing the key', error);
+        await run('Removing the key', remove('agent_keys', { id: `eq.${id}` }));
     },
 
     async listChanges() {
-        const { data, error } = await supabase.from('agent_changes').select('id, agent, summary, created_at, undone_at')
-            .order('created_at', { ascending: false }).limit(20);
-        check('Loading agent activity', error);
-        return (data ?? []).map(c => ({ id: c.id, agent: c.agent, summary: c.summary, at: c.created_at, undone: c.undone_at !== null }));
+        const changes = await run('Loading agent activity', select<ChangeRow>('agent_changes', {
+            select: 'id,agent,summary,created_at,undone_at', order: 'created_at.desc', limit: '20',
+        }));
+        return changes.map(c => ({ id: c.id, agent: c.agent, summary: c.summary, at: c.created_at, undone: c.undone_at !== null }));
     },
 
     async undoChange(userId, id) {
-        const { data, error } = await supabase.rpc('undo_agent_change', { p_user: userId, p_id: id });
-        check('Undoing', error);
-        return (data as { status: 'ok' | 'changed' | 'in_use' | 'nothing' }).status;
+        return (await run('Undoing', rpc<{ status: 'ok' | 'changed' | 'in_use' | 'nothing' }>('undo_agent_change', { p_user: userId, p_id: id }))).status;
     },
 };
 

@@ -1,10 +1,10 @@
 // The MCP server: checks the agent key, then hands each call to the tools in
 // src/agent. No AI runs here. Between calls it keeps the data it last read,
 // and asks the database only whether that is still current.
-import { createMcpHandler, McpServer, type StandardSchemaWithJSON } from 'npm:@modelcontextprotocol/server@2.4.0';
-import type { Agent, CommitResult, Json, Snapshot, Store, UndoResult, UserData } from './contract.ts';
+import { createMcpHandler, McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server';
+import type { Agent, CommitResult, Json, Snapshot, Store, UndoResult, UserData } from '@/agent/contract';
 
-/** Calls one SQL function as the service role. */
+/** Calls one SQL function in db/schema.sql. */
 export type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 
 export interface HandlerOptions {
@@ -31,11 +31,6 @@ const plainSchema = (schema: Json): StandardSchemaWithJSON => ({
 const KEPT_KEYS = 10;
 const HOUR_MS = 3_600_000;
 
-async function sha256(text: string): Promise<string> {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 /** From `Authorization: Bearer …` or `x-api-key`, whichever the client can send. */
 function keyFrom(req: Request): string | null {
   const bearer = req.headers.get('authorization')?.match(/^(?:Bearer\s+)?(pace_\S+)$/i)?.[1];
@@ -51,32 +46,32 @@ const unauthorized = () =>
 export function createHandler(agent: Agent, rpc: Rpc, { now = () => new Date(), later = () => {} }: HandlerOptions = {}) {
   const kept = new Map<string, UserData>();
 
-  const snapshot = async (hash: string): Promise<Snapshot | null> => {
-    const known = kept.get(hash);
-    const s = (await rpc('agent_snapshot', { p_key_hash: hash, p_known: known?.revision ?? null })) as Snapshot | null;
+  const snapshot = async (key: string): Promise<Snapshot | null> => {
+    const known = kept.get(key);
+    const s = (await rpc('agent_snapshot', { p_key: key, p_known: known?.revision ?? null })) as Snapshot | null;
     if (!s) {
-      kept.delete(hash);
+      kept.delete(key);
       return null;
     }
     // A reply without the lists says that what is kept is still current.
     const data = known && !s.data.transactions ? known : s.data;
-    if (kept.size >= KEPT_KEYS && !kept.has(hash)) kept.clear();
-    kept.set(hash, data);
+    if (kept.size >= KEPT_KEYS && !kept.has(key)) kept.clear();
+    kept.set(key, data);
     return { ...s, data };
   };
 
   /** Reads ahead, so the next call finds its data here. */
-  const warm = (hash: string) => later(snapshot(hash).catch((err) => console.error('Reading ahead failed', err)));
+  const warm = (key: string) => later(snapshot(key).catch((err) => console.error('Reading ahead failed', err)));
 
-  const storeFor = (hash: string, first: Promise<Snapshot | null> | null): Store => {
+  const storeFor = (key: string, first: Promise<Snapshot | null> | null): Store => {
     const write = async <T extends { status: string }>(name: string, args: Record<string, unknown>) => {
-      const result = (await rpc(name, { p_key_hash: hash, ...args })) as T;
-      if (result.status === 'ok') warm(hash);
+      const result = (await rpc(name, { p_key: key, ...args })) as T;
+      if (result.status === 'ok') warm(key);
       return result;
     };
     return {
       snapshot: () => {
-        const s = first ?? snapshot(hash);
+        const s = first ?? snapshot(key);
         first = null;
         return s;
       },
@@ -118,21 +113,20 @@ export function createHandler(agent: Agent, rpc: Rpc, { now = () => new Date(), 
   return async (req: Request): Promise<Response> => {
     const key = keyFrom(req);
     if (!key) return unauthorized();
-    const hash = await sha256(key);
 
     // A tool needs the data anyway, and reading it checks the key in the same trip.
     if (req.method === 'POST' && (await req.clone().text()).includes('"tools/call"')) {
-      const first = snapshot(hash);
+      const first = snapshot(key);
       // A failed read is not a wrong key: the tool meets the same failure and says so.
       const known = await first.then((s) => s !== null, () => true);
-      return known ? serve(storeFor(hash, first), req) : unauthorized();
+      return known ? serve(storeFor(key, first), req) : unauthorized();
     }
 
     // The rest only describes the tools, so a key seen before needs no new check.
-    if (!kept.has(hash)) {
-      if ((await rpc('agent_key_valid', { p_key_hash: hash })) !== true) return unauthorized();
-      warm(hash);
+    if (!kept.has(key)) {
+      if ((await rpc('agent_key_valid', { p_key: key })) !== true) return unauthorized();
+      warm(key);
     }
-    return serve(storeFor(hash, null), req);
+    return serve(storeFor(key, null), req);
   };
 }

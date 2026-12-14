@@ -6,9 +6,9 @@ import type { Tables } from '@/shared/types/database';
 // The only place database columns and app types meet. Used by the cloud data
 // layer and by the voice agent's server, so both read and write the same way.
 
-export type Row<T extends 'transactions' | 'categories' | 'budgets'> = Omit<Tables<T>, 'user_id' | 'created_at'>;
-export type GoalRow = Omit<Tables<'goals'>, 'user_id'>;
-export type SettingsRow = Omit<Tables<'settings'>, 'user_id' | 'updated_at' | 'income_pin_hash'> & { income_pin_hash?: string | null };
+export type Row<T extends 'transactions' | 'categories' | 'budgets'> = Omit<Tables[T], 'user_id' | 'created_at'>;
+export type GoalRow = Omit<Tables['goals'], 'user_id'>;
+export type SettingsRow = Omit<Tables['settings'], 'user_id' | 'updated_at' | 'income_pin_hash'> & { income_pin_hash?: string | null };
 
 export const toTransaction = (row: Row<'transactions'>): Transaction => ({
     id: row.id,

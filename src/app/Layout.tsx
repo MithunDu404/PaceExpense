@@ -99,7 +99,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
     // unless typing or a dialog is open.
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if ((e.key !== 'n' && (e.key !== '/' || !ai.text)) || e.metaKey || e.ctrlKey || e.altKey || isTyping(document.activeElement)) return;
+            if ((e.key !== 'n' && (e.key !== '/' || !ai.own)) || e.metaKey || e.ctrlKey || e.altKey || isTyping(document.activeElement)) return;
             if (document.querySelector('[role="dialog"]')) return;
             e.preventDefault();
             if (e.key === 'n') setAddOpen(true);
@@ -107,7 +107,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
         };
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
-    }, [openAsk, ai.text]);
+    }, [openAsk, ai.own]);
 
     const displayName = user?.email?.split('@')[0] ?? 'You';
     const initial = displayName[0]?.toUpperCase() ?? 'Y';
@@ -166,7 +166,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                     <NavLink icon={Settings} label="Settings" active={currentPage === 'settings'} onClick={() => go('settings')} />
                 </nav>
                 <div className="mt-auto space-y-1 pt-4 border-t border-line">
-                    {ai.text && (
+                    {ai.own && (
                         <button
                             type="button"
                             onClick={() => openAsk()}
@@ -208,7 +208,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                     <Wordmark />
                     <span className="flex-1" />
                     {isLoading && <Loader2 className="w-4 h-4 text-ink-faint animate-spin" aria-label="Loading data" />}
-                    {ai.text && (
+                    {ai.own && (
                         <button
                             type="button"
                             onClick={() => openAsk()}
@@ -256,7 +256,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                         <PageSkeleton stats={currentPage === 'dashboard' ? 4 : 3} />
                     ) : (
                         <AddEntryProvider value={openAdd}>
-                            <AskProvider value={ai.text ? openAsk : null}>{children}</AskProvider>
+                            <AskProvider value={ai.own ? openAsk : null}>{children}</AskProvider>
                         </AddEntryProvider>
                     )}
                 </main>
@@ -273,7 +273,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                     </Suspense>
                 </SheetGuard>
             )}
-            {ai.text && ask.used && (
+            {ai.own && ask.used && (
                 <SheetGuard onClose={() => setAsk({ open: false, question: null, used: false })}>
                     <Suspense fallback={null}>
                         <AssistantSheet isOpen={ask.open} question={ask.question} onClose={() => setAsk(a => ({ ...a, open: false, question: null }))} />

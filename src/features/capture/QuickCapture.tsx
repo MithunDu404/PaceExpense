@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { format } from 'date-fns';
 import { Camera, FileSpreadsheet, Mic, Square } from 'lucide-react';
 import { useApp } from '@/shared/context/AppContext';
 import { useAiReady } from '@/shared/ai/aiConfig';
 import { useVoice } from '@/shared/hooks/useVoice';
 import { imageToDataUrl } from '@/shared/lib/image';
 import { parseCaptureTextLocally } from '@/features/capture/captureParse';
-import { captureFromImage, captureFromStatement, captureFromText, cleanDrafts } from '@/features/capture/aiCapture';
-import { parseCaptureTextRemote } from '@ai-impl';
+import { captureFromImage, captureFromStatement, captureFromText } from '@/features/capture/aiCapture';
 import type { DraftTransaction } from '@/shared/types/capture';
 import { CaptureReviewSheet } from '@/features/capture/CaptureReviewSheet';
 import { Sheet } from '@/shared/ui/Sheet';
@@ -28,8 +26,7 @@ const toolClass = 'shrink-0 h-9 px-3 rounded-md border border-line text-label te
 
 /** "Tell Pace": say it, type it, paste an SMS, snap a bill, or drop a bank
  * statement, and get draft entries to check. The free local parser goes
- * first; the AI (the user's OpenRouter key, or the cloud build's function)
- * only runs when that isn't enough. Nothing is saved until the review. */
+ * first; the AI (the user's OpenRouter key) only runs when that isn't enough. Nothing is saved until the review. */
 export function QuickCapture({ start, onClose }: { start: CaptureStart | null; onClose: () => void }) {
     const { categories, transactions, settings, addToast } = useApp();
     const ai = useAiReady();
@@ -84,13 +81,13 @@ export function QuickCapture({ start, onClose }: { start: CaptureStart | null; o
         if (!trimmed || busy) return;
         const local = parseCaptureTextLocally(trimmed, { categories, transactions });
         if (local.allHighConfidence) return finish(local.drafts);
-        if (!ai.text) {
+        if (!ai.own) {
             return finish(local.drafts, 'Pace could not read that on its own. Add an OpenRouter key in Settings for the AI to help, or type it as "lunch 250".');
         }
         await run('Reading…', async signal => {
             let drafts: DraftTransaction[];
             try {
-                drafts = ai.own ? await captureFromText(trimmed, ctx, signal) : cleanDrafts(await parseCaptureTextRemote(trimmed), ctx, format(new Date(), 'yyyy-MM-dd'));
+                drafts = await captureFromText(trimmed, ctx, signal);
             } catch (err) {
                 if (signal.aborted || local.drafts.length === 0) throw err;
                 addToast(`${err instanceof Error ? err.message : String(err)} Showing what Pace read on its own.`, 'info');

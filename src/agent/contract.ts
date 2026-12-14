@@ -1,4 +1,4 @@
-// What the tools (src/agent, bundled into core.js) and this function agree on.
+// What the tools here and the server (server/mcp.ts) agree on.
 
 export type Json = Record<string, unknown>;
 

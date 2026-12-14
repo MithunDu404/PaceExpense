@@ -43,10 +43,10 @@ export function IncomePinModal({ isOpen, onClose }: IncomePinModalProps) {
         if (forgot) {
             if (!user?.email || !pin) return;
             setWorking(true);
-            const problem = await signIn(user.email, pin);
-            const ok = !problem && await updateSettings({ ...settings, incomePinEnabled: false, incomePinHash: null }, 'Income PIN is off. Set a new one in Settings.');
+            const check = await signIn(user.email, pin);
+            const ok = check.status === 'ok' && await updateSettings({ ...settings, incomePinEnabled: false, incomePinHash: null }, 'Income PIN is off. Set a new one in Settings.');
             setWorking(false);
-            if (problem) setError(problem);
+            if (check.status === 'error') setError(check.message);
             else if (ok) onClose();
             return;
         }

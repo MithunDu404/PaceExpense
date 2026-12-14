@@ -30,21 +30,7 @@ jobs:
       - run: npm run build
       - run: npm run build:cloud
         env:
-          VITE_SUPABASE_URL: https://example.supabase.co
-          VITE_SUPABASE_ANON_KEY: placeholder
-
-  functions:
-    name: Edge functions and voice agent
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck:functions
-      - run: npm run agent:test
+          NEON_DATA_API_URL: https://ep-example.apirest.ap-southeast-1.aws.neon.tech/neondb/rest/v1
 
   e2e:
     name: End-to-end (offline build)
@@ -66,12 +52,3 @@ jobs:
             playwright-report
             test-results
           retention-days: 7
-
-  database:
-    name: Migrations apply on a fresh Supabase Postgres
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: supabase/setup-cli@v2
-      - run: supabase db start
-      - run: supabase db lint --level error

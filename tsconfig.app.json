@@ -11,8 +11,7 @@
     "paths": {
       "@/*": ["./src/*"],
       "@data-impl": ["./src/shared/data/cloud.ts"],
-      "@auth-impl": ["./src/shared/context/auth/CloudAuth.tsx"],
-      "@ai-impl": ["./src/shared/ai/cloud.ts"]
+      "@auth-impl": ["./src/shared/context/auth/CloudAuth.tsx"]
     },
 
     /* Bundler mode */

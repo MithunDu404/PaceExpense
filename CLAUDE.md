@@ -5,38 +5,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-npm run dev                  # the offline app (Dexie, PWA) on 5173; dev:cloud for Supabase
-npm run build                # tsc -b + offline build into dist/; build:cloud → dist-cloud/ (stops if the Supabase values are missing or secret). Both are PWAs
-npm run lint                 # eslint (whole repo); clean, keep it at zero
-npm run typecheck            # tsc -b (src only)
-npm run typecheck:functions  # deno check of the edge functions (via npx, nothing installed)
-npm test                     # vitest: src/**/*.test.ts and supabase/functions/**/*.test.ts
-npm run test:e2e             # playwright against the offline build (no secrets needed)
-npm run agent:build          # bundle src/agent into pace-mcp/core.js, and server.ts with its library into server.js (git-ignored)
-npm run agent:test           # deno: the real MCP server + migrations on an in-memory Postgres (PGlite)
-npm run agent:deploy         # build and deploy the voice agent's server
-npm run db:types             # regenerate src/shared/types/database.ts (needs supabase link)
+npm run dev            # the offline app (Dexie, PWA) on 5173; dev:cloud for the online one
+npm run build          # tsc -b + offline build into dist/; build:cloud → dist-cloud/ and the agent's server. Both are PWAs
+npm run lint           # eslint (whole repo); clean, keep it at zero
+npm run typecheck      # tsc -b (src, server, vercel.ts and the configs)
+npm test               # vitest: src and server, the database included (db/schema.sql on an in-memory Postgres, PGlite)
+npm run test:e2e       # playwright against the offline build (no secrets needed)
+npm run agent:build    # bundle server/ and src/agent into server/build/mcp.js (git-ignored)
 ```
 
-`tsc -b` only covers `src`. Edge functions are checked by `typecheck:functions`; it passes
-`--no-lock --node-modules-dir=none` so Deno uses its own npm cache, not the repo's
-`node_modules`. Deno refuses npm versions younger than 24 h, so pin edge-function deps to a
-version at least a day old.
-
-CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests, both builds, the Deno
-check, Playwright, and `supabase db start` + `db lint` on a fresh database.
+CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests, both builds and Playwright.
 
 ## Environment
 
-Client `.env`:
+The offline app needs nothing. The online one needs one value, in `.env.local` here (`neon env pull` writes it) and in Vercel's settings:
 ```
-VITE_SUPABASE_URL=...
-VITE_SUPABASE_ANON_KEY=...
+NEON_DATA_API_URL=https://ep-….apirest.….aws.neon.tech/neondb/rest/v1
 ```
-
-Edge functions additionally need, as Supabase function secrets rather than `.env`:
-`GEMINI_API_KEY`, optionally `GEMINI_MODEL`, `OPENROUTER_API_KEY` (+ `OPENROUTER_MODEL`), plus the
-auto-provided `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+It is not secret. `server/neon.ts` works out the sign-in address from it and refuses a database connection string.
+No code in this project reads a database password; keep it so. (`neon env pull` also writes `DATABASE_URL` to the git-ignored
+`.env.local`. That is for the `neon` tool and you; never print it, and never give it to Vercel.)
 
 ## Architecture
 
@@ -55,15 +43,17 @@ for `src/`.
   ESLint enforces the direction: `shared/` never imports `features/` or `app/`, and
   `features/` never import `app/`.
 - `src/shared/`: `ui/` primitives, `context/` providers, `data/` data layer, `lib/` (money,
-  budgets, currency, supabase client), `hooks/`, `ai/` adapters, `types/`.
+  budgets, currency, session, neon), `hooks/`, `ai/`, `types/`.
+- `src/agent/`, `server/`, `api/`: the voice agent's tools, its MCP server, and the Vercel function that serves it.
+- `db/schema.sql`: the whole online database. `vercel.ts`: hosting, and the forwarding to Neon.
 - The **offline build is the default** (single user, data in IndexedDB, no backend; the
-  owner runs it that way for now). Build-mode aliases `@data-impl`, `@auth-impl`, `@ai-impl`
-  (vite.config.ts and tsconfig.app.json) swap Supabase for Dexie / local auth / AI stub in
+  owner runs it that way for now). Build-mode aliases `@data-impl`, `@auth-impl`
+  (vite.config.ts and tsconfig.app.json) swap Neon for Dexie / local auth in
   `--mode offline`; the cloud build (`dev:cloud`, `build:cloud`) must keep compiling.
 
 ### Data flow
 
-- `AuthContext` (`src/shared/context/AuthContext.tsx`) wraps auth: `user`, `isLoading`, `isOffline`, `isRecovery`. No connection is never
+- `AuthContext` (`src/shared/context/AuthContext.tsx`) wraps auth: `user`, `isLoading`, `isOffline`. No connection is never
   treated as signed out. Sign-out is for this device only. `user` keeps its identity through token refreshes.
 - `AppContext` (`src/shared/context/AppContext.tsx`) is the single source of truth for
   transactions, categories, budgets, goals and settings. One `load` query reads all of it
@@ -99,19 +89,24 @@ for `src/`.
     transaction, ids kept, `createdAt` stamped in order) or merges (`mergeBackup`: categories matched by
     name, rows matched by id, so adding a file twice adds nothing). `validateBackup` reads v1 and v2 files.
   Categories, budgets and goals still confirm before deleting because their deletes cascade.
-- `watchChanges` (data layer) reloads the app when the voice agent changes something (Supabase Realtime on
-  `agent_changes`) and when the tab comes back into view; offline it does nothing.
-- `src/shared/data/cloud.ts` holds every Supabase query; `rows.ts` is the **only** place snake_case
+- `watchChanges` (data layer) reloads the app when the voice agent or another device changed something:
+  when the tab comes back into view, and every 20 s while it is in use. It stops after 10 idle minutes, so an open tab doesn't
+  keep Neon's free database awake. Offline it does nothing.
+- `src/shared/data/cloud.ts` holds every online query; `rows.ts` is the **only** place snake_case
   columns map to camelCase app types; `local.ts` is the Dexie twin behind the same
   `DataLayer` interface. Adding a field means editing the type in `src/shared/types/index.ts`,
-  a migration, `database.ts`, and both mappers in both layers. Entries travel online as one list per column, so a new one also goes into `user_data` and `toTransactions`.
+  `db/schema.sql` (and the live database), `database.ts`, and both mappers in both layers. Entries travel online as one list per column, so a new one also goes into `user_data` and `toTransactions`.
 - Data functions throw `DataError`; never return `[]` on error. Read lists through an SQL function that returns
   one JSON value, as `my_data` does: PostgREST silently caps a plain select at max-rows (1000 by default).
 - Online, `data_revisions` holds a number per user that triggers move with every change. `my_data(p_known)` (and
   `agent_snapshot`, both through `user_data`) sends only that number back when the reader is still current, so coming
   back to the tab is one tiny request. A new table the app reads needs those three triggers and a line in `user_data`.
+- Neon, without any client library: `shared/lib/session.ts` signs in through Neon Auth (Better Auth) at `/api/auth` and keeps the
+  15-minute data token; `shared/lib/neon.ts` speaks PostgREST to the Data API at `/api/data`. Both go through our own address
+  (`vercel.ts`; Vite's proxy in dev), because Safari drops the sign-in cookie when it comes from another site.
+  `checkUser` throws when the server can't be reached; only an answer of "nobody" signs someone out.
 - The online app opens from a copy of the last data on this device (`shared/data/savedCopy.ts`, Cache storage) and the
-  user in the stored session, then checks with the server. Signing out removes both. Raise its `VERSION` when `UserData` changes.
+  user in `localStorage` `pace-user`, then checks with the server. Signing out removes both. Raise its `VERSION` when `UserData` changes.
 - `loadUserData` seeds 15 default categories and settings behind a keyed in-flight
   promise guard (StrictMode double-mount used to race two seeds); preserve that guard. It seeds
   categories only on a first run (no settings row) or when there are none, so deleted defaults stay deleted.
@@ -139,11 +134,11 @@ Cancel button: the ×, Escape, the backdrop and a drag down already close them.
 `/transactions` takes `?category=&month=` and `/analytics` takes `?month=`, validated in
 `shared/lib/searchParams.ts` (Insights category rows deep-link into a filtered Spend). Pages are lazy (`app/pages.ts`): the
 one being opened loads beside the data, the rest once the app is idle. Old `/#page` links are
-rewritten by `migrateLegacyHashUrl` in `main.tsx`. `vercel.json` rewrites all paths to
+rewritten by `migrateLegacyHashUrl` in `main.tsx`. `vercel.ts` rewrites all other paths to
 `index.html`.
 
-The router only mounts for a signed-in user. `ResetPasswordPage` shows only after Supabase's
-`PASSWORD_RECOVERY` event (`isRecovery` from `useAuth`), never from the URL alone. A page that
+The router only mounts for a signed-in user. Confirming an email and resetting a password use codes typed into
+`AuthPage`, never links. A page that
 throws shows `PageCrash` in its place, and `SheetGuard` contains the app-wide sheets (`app/CrashScreen.tsx`).
 
 ### Budget resolution
@@ -152,8 +147,7 @@ A transaction's budget is not a plain foreign key. `resolveTransactionBudget()`
 (`src/shared/lib/budgets.ts`): an explicit `budgetId` wins, otherwise the first budget (in
 creation order, which is why budgets load ordered by `created_at`) whose `categoryIds`
 contains the category *and* whose timeline contains the date. Income never auto-resolves.
-Use this helper rather than re-deriving the rule. The edge-function copy
-(`resolveBudgetId` in `_shared/finance-context.ts`) has a parity test against it.
+Use this helper rather than re-deriving the rule.
 
 ### Pay cycle (budgeting month)
 
@@ -163,7 +157,7 @@ starts; 1 means calendar months. `src/shared/lib/cycle.ts` owns the maths: a per
 `dayOfPeriod`, `periodLabel`, which prints `25 Nov – 24 Dec` for pay cycles). Monthly budgets,
 Home's pace, Insights, Spend's month presets and `?month=` all follow it, so
 `budgetInterval` / `resolveTransactionBudget` / the insights functions take `startDay` as a
-required argument (and so does the edge copy). Change the day only through
+required argument. Change the day only through
 `AppContext.setCycleStartDay`: it re-keys monthly budgets by `periodShift` so this month's
 budgets stay this month's.
 
@@ -209,17 +203,15 @@ The history is thousands of entries on a phone, so anything that runs per entry 
 
 The user enters an OpenRouter key and optionally a Deepgram key in Settings → AI. They live in
 `localStorage` `pace-ai` (`shared/ai/aiConfig.ts`), never in a backup or a log, and the browser
-calls both services directly. Gate UI on `useAiReady()` (`own`: there is a key; `text`: own key or
-the cloud functions; `voice`), not on `FEATURES.ai`.
+calls both services directly. Gate UI on `useAiReady()` (`own`: there is a key; `voice`).
 
 - `shared/ai/openrouter.ts` is the only client-side model call. Use `completeJson(schema, name,
   opts)` (Zod, one repair retry, one retry when busy, typed `AiError`). Give schema fields a
   `.default()` where you can: free models leave out empty ones. The default is `openrouter/free`; any default
-  must stay free. `AiError` lives in `shared/ai/errors.ts`: never import `edgeFunction.ts` from
-  code the offline build reaches, because it loads the Supabase client.
+  must stay free. `AiError` lives in `shared/ai/errors.ts`.
 - Voice (`shared/hooks/useVoice.ts`): Deepgram over its WebSocket (its REST API blocks browsers),
   otherwise the browser's SpeechRecognition, restarted after each pause. `onInterrupted` must keep
-  what was heard when listening breaks off. `vercel.json` must keep `microphone=(self)`.
+  what was heard when listening breaks off. `vercel.ts` must keep `microphone=(self)`.
 - "Tell Pace" (`features/capture/QuickCapture.tsx`): text, voice, photo or bank CSV →
   `aiCapture.ts` → `CaptureReviewSheet`. `captureParse.ts` (pure, tested) reads text first and is all
   there is offline: when it is sure the model is skipped, so it must never be sure and wrong; if the
@@ -238,12 +230,15 @@ the cloud functions; `voice`), not on `FEATURES.ai`.
 
 ### Voice agent (MCP server)
 
-An outside agent (Claude's voice mode, or any MCP client) runs Pace through one edge function,
-`supabase/functions/pace-mcp`. No model runs there.
+An outside agent (Claude's voice mode, or any MCP client) runs Pace through one Vercel function, `api/mcp.js`, at
+`/api/mcp`. No model runs there.
 
 - The tools live in `src/agent/` (pure TypeScript, so they reuse `shared/lib`): `context.ts` (names and
-  dates as spoken), `reads.ts`, `writes.ts`, `say.ts` (a reply as short text), `card.html`, `index.ts` (tool list, schemas, instructions). Vite bundles
-  them into `core.js`; `server.ts` only checks the key, keeps the last data and speaks MCP. `contract.ts` is the shared types.
+  dates as spoken), `reads.ts`, `writes.ts`, `say.ts` (a reply as short text), `card.html`, `index.ts` (tool list, schemas, instructions),
+  `contract.ts` (the shared types). `server/mcp.ts` only reads the key, keeps the last data and speaks MCP; `server/rpc.ts` calls the
+  database. `npm run agent:build` bundles it all.
+- The server has no database password. It calls the `agent_*` SQL functions as Neon's `anonymous` role, and each of them
+  checks the agent key itself and does nothing without one. Never grant `anonymous` anything else.
 - Each call is one `agent_snapshot`, which checks the key and sends data only if it changed since the last call to this
   instance, plus one `agent_commit` for a write. `buildCtx` reads that data once per change, so tools must never edit its lists.
 - The calling model fills in the fields; code here fills the gaps (category: past entries, then the model's `kind`, then keywords).
@@ -262,42 +257,10 @@ An outside agent (Claude's voice mode, or any MCP client) runs Pace through one 
   `ctx.allTransactions` only for checks.
 - A new field on a table also needs `put_user_row` (SQL) and `shared/data/rows.ts`.
 
-### AI surfaces (cloud build, parked)
+### Adding entries
 
-Off unless `VITE_CLOUD_AI=1` at build time, and used only when there is no own key. Two Supabase Edge Functions (Deno) under
-`supabase/functions/`, called with the user's access token:
-
-| Surface | Client | Function |
-|---|---|---|
-| Finance assistant chat ("Ask Pace") | `shared/ai/financeChat.ts` → `AssistantSheet` | `finance-chat` |
-| Quick Capture text parsing ("Paste SMS" in the Add sheet) | `shared/ai/captureApi.ts` → `QuickCapture` → `CaptureReviewSheet` | `capture-parse` |
-
-- `_shared/llm.ts` is the only place a model or provider is named. It is built on the
-  Vercel AI SDK (`generateText`; `generateStructured` = `Output.object` + a Zod schema).
-  Defaults are free: Gemini `gemini-3.5-flash-lite` (free tier) primary, `openrouter/free`
-  fallback, overridable with the `GEMINI_MODEL` / `OPENROUTER_MODEL` secrets. No
-  temperature is sent (Google's Gemini 3 guidance) and thinking is set to `low`, because
-  thinking tokens count against `maxOutputTokens`. Never call a provider API from a
-  function body. Provider errors are logged server-side; clients get a generic message.
-- Both clients go through `shared/ai/edgeFunction.ts` (`callEdgeFunction`: auth, fetch,
-  error-code mapping, Zod validation). Use it for any new endpoint.
-- When the income PIN is locked, the sheet sends `hideIncome: true` and `finance-chat`
-  strips every income figure with `withoutIncome()` before the model sees it. The context
-  carries no user id.
-- Edge-function imports are pinned `npm:` specifiers (`npm:ai@x.y.z`); `Deno.serve`, not std.
-- `_shared/finance-context.ts` builds the prompt JSON: exact month totals, trend and
-  category spend from the `monthly_summary` SQL function (by pay cycle, up to the client's own date), and exact budget spend over every
-  transaction in each active budget's range. `tx` is only a 60-row sample for flavour; the
-  prompt forbids summing it.
-- `_shared/rate-limit.ts` enforces per-user daily caps and a global monthly ceiling via
-  `ai_usage`. `reserveCall` counts a call in the `reserve_ai_call` SQL function before the model
-  runs, and **fails closed** on any error; `recordUsage` then only adds its tokens.
-- Clients validate every response with Zod and surface typed error codes (`unauthenticated |
-  rate_limited | invalid_input | refused | provider_error | network`). Keep new AI endpoints
-  on the same shape.
-- Quick Capture runs a **local heuristic pre-pass** first (`features/capture/captureParse.ts`);
-  the edge function is called only when the local parse isn't fully high-confidence. Prefer
-  extending the local parser over adding LLM calls. Drafts with no category get one from
+- Quick Capture reads text with the **local parser first** (`features/capture/captureParse.ts`); the model is asked only when
+  that isn't fully sure. Prefer extending the parser over adding model calls. Drafts with no category get one from
   the user's history (`categoryForDescription`, `shared/lib/categoryGuess.ts`).
 - Manual entry is `features/capture/AddSheet.tsx` (the + key and Home's Add): amount-first
   keypad that also takes a physical keyboard, frequent-category chips, "log again" repeats,
@@ -395,14 +358,18 @@ would cover the form (`TransactionModal` checks `pointer: coarse`). `short:` / `
 (`max-height` 700px / 600px, in `src/index.css`) compact dense sheets such as `AddSheet`, whose
 keypad must fit without scrolling from 640px tall up.
 
-## Supabase schema notes
+## Database (Neon)
 
-The complete schema is `supabase/migrations/` (Supabase CLI project, `supabase/config.jsonc`).
-`20260101000000_baseline.sql` was reconstructed from the code because the original tables
-were created by hand. On the existing hosted project, the first four migrations are marked
-applied with `supabase migration repair` rather than run (see README "Database"). Run
-`supabase db pull` once Docker is available and fold any drift into a new migration.
-Apply migrations before deploying edge functions that depend on new SQL functions.
+`db/schema.sql` is the whole database: tables, row-level security, SQL functions and grants. A new project gets it by pasting
+the file into Neon's SQL Editor once the Data API with Neon Auth is on (that makes the `authenticated` and `anonymous` roles and
+`auth.uid()`). Once a database is live, a change goes in two places: this file, and a small SQL script for the owner to run there;
+afterwards "Refresh schema cache" on Neon's Data API page. Run new SQL before the code that needs it is published.
 
-Auth redirect URLs must be allow-listed in the Supabase dashboard for the reset-password flow
-to work (see README for the dev/prod URL pairs).
+- The owner's project is linked by `.neon` (git-ignored); `neon.ts` lists its services. Try a schema change on a branch first
+  (`neon branches create --name x`, `neon psql x -- --single-transaction -f …`, `neon data-api refresh-schema --branch x`), then delete it.
+  Don't `neon branches reset` one: its Data API then refuses every token ("jwk not found"), so make a new branch instead.
+- Signed-in users may not use the `auth` schema. A policy or a default may say `auth.uid()`; a function must call `public.signed_in_user()`.
+- The Data API grants new tables to everyone signed in, so the file ends by revoking everything and granting only what is used.
+  A new table or function needs its own grant there, and a table needs its row-level security policy.
+- `user_id` has no foreign key to Neon Auth's own tables, so deleting an account there leaves its rows here.
+- Neon answers a sign-in only from its trusted domains; a new web address for the app must be added there.

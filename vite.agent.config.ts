@@ -4,15 +4,17 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Bundles the voice agent's tools (src/agent) for the pace-mcp edge function,
-// so the server runs the very code the app calculates with.
+// Bundles the voice agent's server and tools into one file for api/mcp.js: it starts
+// quicker than a folder of packages, and runs the very code the app calculates with.
 export default defineConfig({
   resolve: { alias: { '@/': `${path.resolve(__dirname, 'src')}/` } },
   publicDir: false,
+  ssr: { noExternal: true },
   build: {
-    outDir: 'supabase/functions/pace-mcp',
-    emptyOutDir: false,
-    target: 'es2022',
-    lib: { entry: 'src/agent/index.ts', formats: ['es'], fileName: () => 'core.js' },
+    outDir: 'server/build',
+    target: 'node24',
+    minify: true,
+    ssr: 'server/index.ts',
+    rollupOptions: { output: { entryFileNames: 'mcp.js' } },
   },
 });

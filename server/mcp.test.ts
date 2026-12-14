@@ -1,13 +1,11 @@
-// The whole voice agent path except Supabase itself: MCP requests over HTTP →
-// the pace-mcp server → the real migrations on an in-memory Postgres.
-// Run with `npm run agent:test`.
-import { PGlite } from 'npm:@electric-sql/pglite@0.6.2';
+// The whole voice agent path except Neon itself: MCP requests over HTTP → the
+// server → the real db/schema.sql on an in-memory Postgres.
 import assert from 'node:assert/strict';
-import { agent } from '../functions/pace-mcp/core.js';
-// The built server, which is what gets deployed.
-// @ts-types="../functions/pace-mcp/server.ts"
-import { createHandler } from '../functions/pace-mcp/server.js';
-import type { Rpc } from '../functions/pace-mcp/server.ts';
+import fs from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { test } from 'vitest';
+import { agent } from '@/agent';
+import { createHandler, type Rpc } from './mcp.ts';
 
 // Monday 14 December 2026, 01:30 in India: still the 13th in UTC.
 const NOW = new Date('2026-12-13T20:00:00Z');
@@ -15,25 +13,19 @@ const KEY = 'pace_test';
 const ME = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
 
-async function hashOf(text: string) {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
+const SCHEMA = fs.readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8');
 
 async function database() {
   const db = await PGlite.create();
+  // What Neon sets up when the Data API is turned on: generous with tables, while `auth` stays its own.
   await db.exec(`
-    create role anon; create role authenticated; create role service_role bypassrls;
-    grant usage on schema public to anon, authenticated, service_role;
-    create schema auth; create table auth.users (id uuid primary key);
+    create role anonymous; create role authenticated;
+    create schema auth;
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-    grant usage on schema auth to authenticated, service_role;
-    create publication supabase_realtime;
+    grant usage on schema public to authenticated, anonymous;
+    alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
   `);
-  const dir = new URL('../migrations/', import.meta.url);
-  const files = [...Deno.readDirSync(dir)].map((f) => f.name).sort();
-  for (const f of files) await db.exec(await Deno.readTextFile(new URL(f, dir)));
-  await db.exec(`insert into auth.users values ('${ME}'), ('${OTHER}')`);
+  await db.exec(SCHEMA);
   return db;
 }
 
@@ -44,8 +36,10 @@ const CATS = {
   other: 'aaaaaaaa-0000-4000-8000-000000000004',
 };
 
+const fresh = database();
+
 async function setup() {
-  const db = await database();
+  const db = await (await fresh).clone() as PGlite;
   await db.exec(`
     insert into settings (user_id, currency, currency_symbol, monthly_income_goal) values ('${ME}', 'INR', '₹', 50000);
     insert into categories (id, user_id, name, icon, color, type) values
@@ -61,7 +55,7 @@ async function setup() {
       ('${ME}', 120, 'expense', '${CATS.transport}', 'Uber', '2026-12-02'),
       ('${ME}', 60000, 'income', '${CATS.salary}', 'Salary', '2026-12-01'),
       ('${OTHER}', 99999, 'expense', '${CATS.food}', 'Not mine', '2026-12-10');
-    insert into agent_keys (user_id, name, key_hash) values ('${ME}', 'Claude', '${await hashOf(KEY)}');
+    insert into agent_keys (user_id, name, key_hash) values ('${ME}', 'Claude', hash_key('${KEY}'));
   `);
   let calls = 0;
   const rpc: Rpc = async (name, args) => {
@@ -69,7 +63,7 @@ async function setup() {
     const names = Object.keys(args);
     const values = Object.values(args).map((v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : v));
     return await db.transaction(async (tx) => {
-      await tx.exec('set local role service_role');
+      await tx.exec('set local role anonymous');
       const { rows } = await tx.query<{ r: unknown }>(`select public.${name}(${names.map((n, i) => `${n} => $${i + 1}`).join(', ')}) as r`, values);
       return rows[0].r;
     });
@@ -78,7 +72,7 @@ async function setup() {
   const handler = createHandler(agent, rpc, { now: () => NOW, later: (work) => reading.push(work) });
 
   const send = (method: string, params: unknown, headers: Record<string, string> = { authorization: `Bearer ${KEY}` }) =>
-    handler(new Request('https://x.test/functions/v1/pace-mcp', {
+    handler(new Request('https://x.test/api/mcp', {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
@@ -113,7 +107,7 @@ async function setup() {
   return { db, send, read, ask, call, refusal, idOf, asMe, rpcCalls: () => calls, settled: () => Promise.all(reading) };
 }
 
-Deno.test('connects, lists its tools, and refuses a wrong or missing key', async () => {
+test('connects, lists its tools, and refuses a wrong or missing key', async () => {
   const { send, read } = await setup();
   const init = await read(await send('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } }));
   assert.equal(init.result.serverInfo.name, 'pace');
@@ -127,7 +121,7 @@ Deno.test('connects, lists its tools, and refuses a wrong or missing key', async
   assert.equal((await send('tools/call', { name: 'get_overview', arguments: {} }, { authorization: 'Bearer pace_wrong' })).status, 401);
 });
 
-Deno.test('shows what was saved on a card, at no cost to the model', async () => {
+test('shows what was saved on a card, at no cost to the model', async () => {
   const { send, read, ask, refusal } = await setup();
   const { result: { tools } } = await read(await send('tools/list', {}));
   const metaOf = (name: string) => tools.find((t: { name: string }) => t.name === name)._meta?.ui;
@@ -156,7 +150,7 @@ Deno.test('shows what was saved on a card, at no cost to the model', async () =>
   assert.match(await refusal('add_entries', { entries: [{ amount: 'ten', description: 'Chai' }] }), /don't fit/);
 });
 
-Deno.test('overview: exact figures, the user’s own date, nobody else’s data', async () => {
+test('overview: exact figures, the user’s own date, nobody else’s data', async () => {
   const { call } = await setup();
   const o = await call('get_overview');
   assert.match(o, /^today: 2026-12-14, Monday$/m);
@@ -167,7 +161,7 @@ Deno.test('overview: exact figures, the user’s own date, nobody else’s data'
   assert.ok(!o.includes('Not mine'));
 });
 
-Deno.test('adds an entry, ignores the retry, and undoes it', async () => {
+test('adds an entry, ignores the retry, and undoes it', async () => {
   const { call, refusal, asMe } = await setup();
   const args = { entries: [{ amount: 200, description: 'Swiggy snacks' }, { amount: 80, description: 'auto to office', date: 'yesterday' }] };
   const added = await call('add_entries', args);
@@ -187,7 +181,7 @@ Deno.test('adds an entry, ignores the retry, and undoes it', async () => {
   assert.match(await refusal('undo'), /nothing to undo/);
 });
 
-Deno.test('two copies of one request sent together save once', async () => {
+test('two copies of one request sent together save once', async () => {
   const { call, asMe } = await setup();
   const args = { entries: [{ amount: 75, description: 'Chai' }] };
   const both = await Promise.all([call('add_entries', args), call('add_entries', args)]);
@@ -195,7 +189,7 @@ Deno.test('two copies of one request sent together save once', async () => {
   assert.equal((await asMe<{ n: number }>(`select count(*)::int as n from transactions where amount = 75`))[0].n, 1);
 });
 
-Deno.test('changes, deletes, and puts both back', async () => {
+test('changes, deletes, and puts both back', async () => {
   const { call, idOf, asMe } = await setup();
   const id = await idOf('uber');
   await call('update_entries', { ids: [id], amount: 150, category: 'food' });
@@ -213,7 +207,7 @@ Deno.test('changes, deletes, and puts both back', async () => {
   assert.equal(back.category_id, CATS.transport);
 });
 
-Deno.test('undo keeps later edits to other fields and refuses when its own field changed', async () => {
+test('undo keeps later edits to other fields and refuses when its own field changed', async () => {
   const { call, refusal, idOf, asMe } = await setup();
   const id = await idOf('uber');
   await call('update_entries', { ids: [id], amount: 150 });
@@ -229,7 +223,7 @@ Deno.test('undo keeps later edits to other fields and refuses when its own field
   assert.equal(Number((await asMe<{ amount: string }>(`select amount from transactions where description = 'Uber'`))[0].amount), 180);
 });
 
-Deno.test('budgets: make, change, remove with a pinned entry, undo', async () => {
+test('budgets: make, change, remove with a pinned entry, undo', async () => {
   const { call, idOf, asMe } = await setup();
   const made = await call('save_budgets', { budgets: [{ name: 'Transport', amount: 2000 }, { name: 'food', amount: 7000 }] });
   assert.match(made, /New budget Transport: ₹2,000 for December 2026, Changed budget Food: ₹7,000/);
@@ -244,7 +238,7 @@ Deno.test('budgets: make, change, remove with a pinned entry, undo', async () =>
   assert.equal(uber.budget_id, 'bbbbbbbb-0000-4000-8000-000000000001');
 });
 
-Deno.test('goals: start, add money once, finish, delete, undo', async () => {
+test('goals: start, add money once, finish, delete, undo', async () => {
   const { call, refusal, asMe } = await setup();
   await call('save_goal', { name: 'Goa trip', target: 20000, deadline: '2027-06-01' });
   await call('save_goal', { name: 'goa', addAmount: 5000 });
@@ -258,7 +252,7 @@ Deno.test('goals: start, add money once, finish, delete, undo', async () => {
   assert.equal(g.status, 'completed');
 });
 
-Deno.test('categories: delete moves entries and budgets, undo brings all of it back', async () => {
+test('categories: delete moves entries and budgets, undo brings all of it back', async () => {
   const { call, refusal, asMe } = await setup();
   assert.match(await refusal('delete', { what: 'category', name: 'food' }), /2 entries/);
   await call('delete', { what: 'category', name: 'food', moveTo: 'other', confirm: true });
@@ -274,7 +268,7 @@ Deno.test('categories: delete moves entries and budgets, undo brings all of it b
   assert.match(await refusal('undo', { change: pets }), /now use that category/);
 });
 
-Deno.test('month start moves this month’s budgets with it, keeps the PIN, and can be undone', async () => {
+test('month start moves this month’s budgets with it, keeps the PIN, and can be undone', async () => {
   const { db, call, asMe } = await setup();
   await db.exec(`update settings set income_pin_enabled = true, income_pin_hash = 'secret' where user_id = '${ME}'`);
   await call('save_settings', { monthStartDay: 25 });
@@ -284,7 +278,7 @@ Deno.test('month start moves this month’s budgets with it, keeps the PIN, and 
   assert.deepEqual((await state())[0], { d: 1, p: 'secret', m: '2026-12' });
 });
 
-Deno.test('income switched off hides it everywhere', async () => {
+test('income switched off hides it everywhere', async () => {
   const { db, call, refusal } = await setup();
   await call('add_entries', { entries: [{ amount: 7777, description: 'Salary bonus', type: 'income' }] });
   await db.exec(`update agent_keys set show_income = false`);
@@ -296,17 +290,17 @@ Deno.test('income switched off hides it everywhere', async () => {
   assert.match(await refusal('undo'), /nothing to undo/);
 });
 
-Deno.test('a bad change in a batch saves nothing', async () => {
+test('a bad change in a batch saves nothing', async () => {
   const { db } = await setup();
   const before = await db.query('select * from transactions order by id');
-  await assert.rejects(db.query(`select agent_commit($1, 'x', 'x', $2)`, [await hashOf(KEY), JSON.stringify([
+  await assert.rejects(db.query(`select agent_commit($1, 'x', 'x', $2)`, [KEY, JSON.stringify([
     { table: 'transactions', id: '99999999-0000-4000-8000-000000000001', after: { id: '99999999-0000-4000-8000-000000000001', amount: 5, type: 'expense', category_id: CATS.food, date: '2026-12-01' } },
     { table: 'transactions', id: '99999999-0000-4000-8000-000000000002', after: null },
   ])]));
   assert.deepEqual((await db.query('select * from transactions order by id')).rows, before.rows);
 });
 
-Deno.test('signed-in users reach only their own rows, and never the agent’s functions', async () => {
+test('signed-in users reach only their own rows, and never the agent’s functions', async () => {
   const { db, asMe, call } = await setup();
   await call('add_entries', { entries: [{ amount: 10, description: 'Mine' }] });
   const asOther = <T>(sql: string) =>
@@ -318,12 +312,37 @@ Deno.test('signed-in users reach only their own rows, and never the agent’s fu
   assert.equal((await asOther(`select * from agent_changes`)).length, 0);
   assert.deepEqual((await asOther<{ r: { status: string } }>(`select undo_agent_change('${ME}') as r`))[0].r, { status: 'nothing' });
   await assert.rejects(asMe(`select agent_snapshot('x')`), /permission denied/);
+  await assert.rejects(asMe(`insert into data_revisions values ('${ME}', 1)`), /permission denied/);
+  await assert.rejects(asMe(`delete from agent_changes`), /permission denied/);
   const [own] = await asMe<{ id: string }>(`select id from agent_changes`);
   assert.equal((await asMe<{ r: { status: string } }>(`select undo_agent_change('${ME}', '${own.id}') as r`))[0].r.status, 'ok');
   await assert.rejects(asOther(`select put_user_row('${OTHER}', 'categories', '{"id":"${CATS.food}","name":"x","icon":"","color":"#fff","type":"expense"}')`));
 });
 
-Deno.test('restore replaces everything, or changes nothing', async () => {
+test('without an agent key the server’s own role gets nothing', async () => {
+  const { db } = await setup();
+  const asAnonymous = (sql: string) =>
+    db.transaction(async (tx) => {
+      await tx.exec('set local role anonymous');
+      return (await tx.query<{ r: unknown }>(sql)).rows;
+    });
+  for (const table of ['transactions', 'categories', 'budgets', 'goals', 'settings', 'agent_keys', 'agent_changes', 'data_revisions']) {
+    await assert.rejects(asAnonymous(`select * from ${table}`), /permission denied/, table);
+  }
+  for (const call of [`user_data('${ME}')`, 'my_data()', `put_user_row('${ME}', 'settings', '{}')`, `undo_agent_change('${ME}')`]) {
+    await assert.rejects(asAnonymous(`select ${call}`), /permission denied/, call);
+  }
+  // Not even with what the database keeps of the key.
+  const { rows: [{ key_hash }] } = await db.query<{ key_hash: string }>('select key_hash from agent_keys');
+  for (const key of ['pace_wrong', key_hash]) {
+    assert.equal((await asAnonymous(`select agent_key_valid('${key}') as r`))[0].r, false);
+    assert.equal((await asAnonymous(`select agent_snapshot('${key}') as r`))[0].r, null);
+    assert.deepEqual((await asAnonymous(`select agent_commit('${key}', 'x', 'x', '[]') as r`))[0].r, { status: 'unauthorized' });
+    assert.deepEqual((await asAnonymous(`select agent_undo('${key}') as r`))[0].r, { status: 'unauthorized' });
+  }
+});
+
+test('restore replaces everything, or changes nothing', async () => {
   const { asMe } = await setup();
   const t = (id: string, amount: number) => ({ id, amount, type: 'expense', category_id: CATS.food, description: `n${id.slice(-2)}`, date: '2026-12-01' });
   const settings = [{ currency: 'INR', currency_symbol: '₹', monthly_income_goal: 1, cycle_start_day: 5 }];
@@ -339,7 +358,7 @@ Deno.test('restore replaces everything, or changes nothing', async () => {
   assert.equal((await asMe<{ d: number }>(`select cycle_start_day as d from settings`))[0].d, 5);
 });
 
-Deno.test('stays quick and short with 5,000 entries', async () => {
+test('stays quick and short with 5,000 entries', async () => {
   const { db, call, rpcCalls, settled } = await setup();
   await db.exec(`insert into transactions (user_id, amount, type, category_id, description, date)
     select '${ME}', 50 + i % 900, 'expense', case when i % 2 = 0 then '${CATS.food}' else '${CATS.transport}' end::uuid, 'Shop ' || i % 150, date '2026-12-14' - i / 5
@@ -355,7 +374,7 @@ Deno.test('stays quick and short with 5,000 entries', async () => {
   }
 });
 
-Deno.test('the app deletes a category and its entries and budgets follow', async () => {
+test('the app deletes a category and its entries and budgets follow', async () => {
   const { db, asMe } = await setup();
   await asMe('select delete_category($1, $2)', [CATS.food, CATS.other]);
   const { rows: moved } = await db.query(`select 1 from transactions where user_id = '${ME}' and category_id = '${CATS.other}'`);
@@ -373,7 +392,7 @@ Deno.test('the app deletes a category and its entries and budgets follow', async
   await assert.rejects(asMe('select delete_category($1, $2)', [CATS.transport, CATS.food]), /not there any more/);
 });
 
-Deno.test('a new month start saves with the budgets it moves, or not at all', async () => {
+test('a new month start saves with the budgets it moves, or not at all', async () => {
   const { db, asMe } = await setup();
   const [{ s }] = await asMe<{ s: Record<string, unknown> }>('select to_jsonb(settings) as s from settings');
   const [{ b }] = await asMe<{ b: Record<string, unknown> }>('select to_jsonb(budgets) as b from budgets');
@@ -386,7 +405,7 @@ Deno.test('a new month start saves with the budgets it moves, or not at all', as
   assert.deepEqual(await now(), { cycle_start_day: 25, month: '2026-11' });
 });
 
-Deno.test('sees a change made in the app at once, and only re-reads after one', async () => {
+test('sees a change made in the app at once, and only re-reads after one', async () => {
   const { db, call, asMe, settled } = await setup();
   const known = async () => Number((await db.query<{ r: string }>(`select revision as r from data_revisions where user_id = '${ME}'`)).rows[0].r);
   const size = async (revision: number | null) =>
@@ -411,7 +430,7 @@ Deno.test('sees a change made in the app at once, and only re-reads after one', 
   assert.equal(await size(null) > 500, true);
 });
 
-Deno.test('a key stops working the moment it is removed, or its income is switched off', async () => {
+test('a key stops working the moment it is removed, or its income is switched off', async () => {
   const { call, send, asMe } = await setup();
   assert.match(await call('get_overview'), /^income: 60000$/m);
   await asMe(`update agent_keys set show_income = false`);
@@ -421,8 +440,8 @@ Deno.test('a key stops working the moment it is removed, or its income is switch
   assert.equal((await send('tools/list', {})).status, 401);
 });
 
-Deno.test('the app reads its own data in one request, and nobody else’s', async () => {
-  const { db, asMe } = await setup();
+test('the app reads its own data in one request, and nobody else’s', async () => {
+  const { asMe } = await setup();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [{ d }] = await asMe<{ d: any }>('select my_data() as d');
   assert.deepEqual(d.transactions.description, ['Swiggy dinner', 'Uber', 'Salary', 'Swiggy lunch']);
@@ -434,7 +453,4 @@ Deno.test('the app reads its own data in one request, and nobody else’s', asyn
   const [{ theirs }] = await asMe<{ theirs: { transactions: { id: string[] } } }>(`select user_data('${OTHER}') as theirs`);
   assert.deepEqual(theirs.transactions.id, []);
   await assert.rejects(asMe('update data_revisions set revision = 0'), /permission denied/);
-
-  await db.exec(`delete from auth.users where id = '${ME}'`);
-  assert.equal((await db.query(`select 1 from data_revisions where user_id = '${ME}'`)).rows.length, 0);
 });

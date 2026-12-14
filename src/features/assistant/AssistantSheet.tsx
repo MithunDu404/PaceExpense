@@ -6,7 +6,6 @@ import { queryKeys, useApp } from '@/shared/context/AppContext';
 import { useFormatCurrency } from '@/shared/hooks/useData';
 import { useAiReady } from '@/shared/ai/aiConfig';
 import { useVoice } from '@/shared/hooks/useVoice';
-import { sendFinanceChatMessage } from '@ai-impl';
 import ChatBubbleContent from '@/features/assistant/ChatBubbleContent';
 import { askPace, type Turn } from '@/features/assistant/agent';
 import { Refs } from '@/features/assistant/context';
@@ -147,20 +146,17 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
 
     const send = useMutation({
         mutationFn: async (text: string) => {
-            if (ai.own) {
-                const history: Turn[] = (queryClient.getQueryData<Bubble[]>(queryKey) ?? [])
-                    .filter(m => m.status === 'sent' && inView(m)).slice(0, -1).map(asTurn);
-                const s = fresh();
-                request.current = new AbortController();
-                const result = await askPace(text, history, {
-                    transactions: s.transactions, categories: s.categories, budgets: s.budgets, goals: s.goals,
-                    settings: app.settings, incomeHidden: s.incomeHidden,
-                }, refs.current, request.current.signal);
-                const coming = result.actions.flatMap(a => (a.kind === 'add_category' ? [a.name] : []));
-                const cards = result.actions.map(a => ({ ...propose(a, s, refs.current, fmt, coming), state: 'ready' as const }));
-                return { text: result.reply, chart: result.chart, cards };
-            }
-            return { text: await sendFinanceChatMessage(text, app.isIncomeLocked), chart: null, cards: [] as Card[] };
+            const history: Turn[] = (queryClient.getQueryData<Bubble[]>(queryKey) ?? [])
+                .filter(m => m.status === 'sent' && inView(m)).slice(0, -1).map(asTurn);
+            const s = fresh();
+            request.current = new AbortController();
+            const result = await askPace(text, history, {
+                transactions: s.transactions, categories: s.categories, budgets: s.budgets, goals: s.goals,
+                settings: app.settings, incomeHidden: s.incomeHidden,
+            }, refs.current, request.current.signal);
+            const coming = result.actions.flatMap(a => (a.kind === 'add_category' ? [a.name] : []));
+            const cards = result.actions.map(a => ({ ...propose(a, s, refs.current, fmt, coming), state: 'ready' as const }));
+            return { text: result.reply, chart: result.chart, cards };
         },
         onMutate: async (text: string) => {
             await queryClient.cancelQueries({ queryKey });
@@ -282,7 +278,7 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
                                 {listening ? <Square className="h-3.5 w-3.5" strokeWidth={2} /> : <Mic className="h-4 w-4" strokeWidth={1.5} />}
                             </Button>
                         )}
-                        {waiting && ai.own ? (
+                        {waiting ? (
                             <Button iconOnly type="button" variant="secondary" onClick={() => request.current?.abort()} aria-label="Stop answering">
                                 <Square className="h-3.5 w-3.5" strokeWidth={2} />
                             </Button>

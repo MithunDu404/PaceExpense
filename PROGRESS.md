@@ -147,12 +147,24 @@ Direction: the owner runs Pace by voice from their phone, so the cloud version i
 - Fixed: "sport" matched the Transport category by spelling.
 - Not used: forms that ask the user in the middle of a call (MCP elicitation). They need a screen, which is wrong for voice.
 
-## Next (voice agent)
+## Done (Neon instead of Supabase, 2026-12-14)
 
-0. `finance-chat` and `capture-parse` still read Supabase's old `anon` and `service_role` keys, which go away in early 2027; move them to the new keys before using them. `pace-mcp` already uses the new secret key.
-1. Owner: create the Supabase project and follow README "Voice agent".
-2. Try it by voice; tune tool descriptions and the server instructions from what goes wrong.
-3. If Claude's voice mode isn't good enough, build a custom agent against the same server.
+Nothing had been deployed, so there was no data to move. Earlier entries in this file that mention Supabase, edge functions, migrations or Deno describe what this replaced.
+- Database: one file, `db/schema.sql`, with the same tables, rules and all-or-nothing functions. Sign-in: Neon Auth, email and password, with codes by email instead of links. Both are reached through the app's own address.
+- The voice agent's server is now a Vercel function in the same repository, so one push updates everything. It needs no password: it can only call functions that check the agent key.
+- One setting to fill in, `NEON_DATA_API_URL`, and it is not a secret. No command line for the owner.
+- Changes by the agent show up within about 20 seconds (a small check while the app is in use) instead of through Supabase Realtime.
+- Removed: the parked online AI (`finance-chat`, `capture-parse`, usage caps), which ran only on Supabase. The AI with your own keys is unchanged. Also gone: the Supabase client, the Supabase CLI and Deno.
+- Checked: unit, server and schema tests; Vercel's own build; and the built online app in a browser against a real Better Auth server of the version Neon runs and a small stand-in for the Data API. Not checked: Vercel itself.
+- The owner's Neon project is set up (Singapore, Postgres 18): sign-in, Data API and the schema are live in production, with no accounts yet.
+- Checked on a temporary branch of the real project, since deleted: sign-up, saving, undo, the agent, password change and reset, sign-out, and that two accounts can't see each other. It found one fault the tests had missed (functions may not call `auth.uid()` on Neon); fixed, and the test database is now as strict.
+
+## Next (going online)
+
+1. Owner: README "Put it online" from step 2 (Vercel), then "Voice agent".
+2. First check once deployed: the sign-in cookie on an iPhone, an email code arriving, the agent in Claude.
+3. Try it by voice; tune tool descriptions and the server instructions from what goes wrong.
+4. If Claude's voice mode isn't good enough, build a custom agent against the same server.
 
 ## Done (speed, 2026-12-14)
 
@@ -160,7 +172,7 @@ Measured with 5,000 entries over 3 years; the app on a phone-size screen with th
 - Open Home 1870 → 394, save an entry 1225 → 106, first Plan 3477 → 117, first Spend 626 → 150, first Insights 408 → 145, search key 256 → 24.
 - Voice agent, server time per call: overview 829 → 6, search 135 → 3, budgets 771 → 5, add an entry 800 → 25; one database trip per read instead of two, and no data sent when nothing changed. Answers checked equal to the old server's.
 - How: integer date maths and cached lookups, one load request with revisions (`20261214140000_fast_reads.sql`), a copy on the device for the online app, pages loaded ahead, closed sheets idle, TanStack Table removed, fewer fonts in the offline files.
-- Not measured: real network and Supabase's own start-up time, until it is deployed.
+- Not measured: real network and the database's own start-up time, until it is deployed.
 
 ## Next (AI)
 
@@ -185,21 +197,13 @@ No model, no new packages:
 
 1. Weekly check-in as a notification (needs push or email; the PWA has neither yet).
 
-## Next (needs the owner)
-
-1. Commit, create the GitHub repo and push; CI runs on push.
-2. `npx supabase login` + `link`, `migration repair` for the first four migrations, `npm run db:push`, `npm run db:types` (README "Database"). With Docker available, `npx supabase db pull` to confirm the baseline matches production.
-3. `npm run functions:deploy` only after `db:push` has applied `20261211120000_cycle_start_day.sql` (the assistant now reads `settings.cycle_start_day` and fails without it), then try the assistant and Quick Capture against the real Gemini key.
-4. Redeploy the frontend on Vercel (new `vercel.json`).
-
 ## Next (engineering)
 
-- Assistant: streaming replies, conversation memory, and charts via structured output instead of the `[CHART_DATA:]` tag.
-- AI eval set for `capture-parse` (golden inputs → expected drafts).
+- Assistant: streaming replies.
 - Decide the offline build's future (separate product vs. offline cache of the cloud app).
 
 ## Decisions
 
-- Kept the React + Vite SPA (no Next.js) and Supabase/Postgres (pgvector later for AI). Kept the offline build for now.
+- Kept the React + Vite SPA (no Next.js). Postgres on Neon, not Supabase (owner's choice, 2026-12-14). Kept the offline build for now.
 - Money: `numeric(14,2)` in the DB, integer cents in client math.
 - Code-based TanStack Router (no file-based codegen plugin).

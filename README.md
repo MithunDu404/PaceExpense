@@ -1,10 +1,10 @@
 # PaceExpense
 
-PaceExpense is a personal finance application for tracking income, expenses, budgets, categories, and savings goals in one place. It is built with React, TypeScript, Vite, Tailwind CSS, and Supabase, with a responsive UI that works across desktop and mobile.
+PaceExpense is a personal finance application for tracking income, expenses, budgets, categories, and savings goals in one place. It is built with React, TypeScript, Vite, Tailwind CSS, and Neon, with a responsive UI that works across desktop and mobile.
 
 The app is designed to answer a simple question: where is your money going, and how can you control it better? It gives you a dashboard view of your finances, detailed transaction tools, visual analytics, budget tracking, goal planning, and secure authentication.
 
-![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white) ![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white) ![Supabase](https://img.shields.io/badge/Supabase-Cloud-3ECF8E?logo=supabase&logoColor=white) ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-38BDF8?logo=tailwindcss&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white) ![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white) ![Neon](https://img.shields.io/badge/Neon-Postgres-00E599) ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-38BDF8?logo=tailwindcss&logoColor=white)
 
 ---
 
@@ -20,7 +20,7 @@ PaceExpense is not just a list of transactions. It is a small finance system wit
 6. View analytics and trends to understand spending patterns.
 7. Lock income visibility with a PIN if needed for privacy.
 
-All user data is stored in Supabase and is tied to the authenticated user.
+By default the app is offline: your data stays in this browser and there is no account. The online version keeps it in a Neon database, tied to your account, so the phone, the laptop and a voice agent share it.
 
 ---
 
@@ -100,14 +100,12 @@ Goals let you save toward targets such as an emergency fund, trip, gadget, or an
 
 ### Authentication
 
-The app uses Supabase Auth for secure email/password authentication. It includes:
+The online version signs in with email and password through Neon Auth:
 
-- Sign up
-- Sign in
-- Password reset by email
-- Password update flow for reset links
-
-There is also a recovery flow so reset-password links open the password reset screen instead of the normal login screen.
+- Sign up, confirmed with a code by email if you turn that on in Neon
+- Sign in and sign out, per device
+- Password reset with a code by email
+- Change password in Settings
 
 ### Income privacy lock
 
@@ -134,19 +132,19 @@ The experience is optimized for both desktop review and mobile day-to-day use.
 
 | Layer | Technology |
 |---|---|
-| Language | TypeScript (strict) everywhere: app, edge functions, tests |
+| Language | TypeScript (strict) everywhere: app, server, tests |
 | UI | React 19, Tailwind CSS v4 (token design system), Lucide icons |
 | Build | Vite 7 |
 | Routing | TanStack Router (type-safe, path-based, lazy routes) |
 | Server state | TanStack Query |
-| Validation | Zod (AI responses on the client and the server) |
-| Database | Supabase Postgres with Row Level Security, schema as migrations |
-| Auth | Supabase Auth |
-| AI | OpenRouter and Deepgram from the browser with your own keys; the cloud build can also use Supabase Edge Functions (Vercel AI SDK) |
+| Validation | Zod (AI responses) |
+| Database | Neon Postgres with Row Level Security, read and written through Neon's Data API |
+| Auth | Neon Auth (Better Auth) |
+| AI | OpenRouter and Deepgram from the browser with your own keys |
 | Offline variant | Dexie (IndexedDB) + vite-plugin-pwa |
 | Tests | Vitest (unit), Playwright (end-to-end) |
 | CI | GitHub Actions |
-| Hosting | Vercel (frontend), Supabase (backend) |
+| Hosting | Vercel (app and the voice agent's server), Neon (database and sign-in) |
 
 ---
 
@@ -161,16 +159,18 @@ src/
 ├── shared/
 │   ├── ui/           # Design-system primitives (Card, Button, Money, Sheet, …)
 │   ├── context/      # Auth, app data and theme providers
-│   ├── data/         # Data layer: Supabase (cloud) and Dexie (offline) implementations
-│   ├── lib/          # money, budgets, currency, supabase client, utilities
+│   ├── data/         # Data layer: Neon (online) and Dexie (offline) implementations
+│   ├── lib/          # money, budgets, currency, sign-in and data requests, utilities
 │   ├── hooks/        # Derived-data hooks
-│   ├── ai/           # AI client adapters (cloud / offline stub)
-│   └── types/        # Domain types and generated database types
+│   ├── ai/           # OpenRouter client and settings
+│   └── types/        # Domain types and database rows
+├── agent/            # The voice agent's tools
 └── styles/           # Design tokens
-supabase/
-├── migrations/       # The complete database schema, in order
-├── functions/        # Edge functions (finance-chat, capture-parse) and _shared helpers
-└── config.jsonc      # Supabase CLI project config
+server/               # The voice agent's MCP server
+api/mcp.js            # The Vercel function that serves it
+db/schema.sql         # The complete online database
+vercel.ts             # Hosting: build, forwarding to Neon, headers
+neon.ts               # Which Neon services the project uses
 e2e/                  # Playwright tests
 ```
 
@@ -184,12 +184,7 @@ Imports use the `@/` alias for `src/`.
 
 Auth state is managed globally through `AuthContext`.
 
-- `signUp` creates a new Supabase auth user.
-- `signIn` logs in with email and password.
-- `sendPasswordReset` requests a reset email.
-- `updatePassword` updates the password while the user is in recovery mode.
-
-The reset-password screen shows when Supabase confirms the user came from a recovery email; the URL alone doesn't open it.
+The sign-in is a cookie that no script can read. From it the app gets a token for the data that lasts 15 minutes and is renewed as needed. Both go through the app's own address (`/api/auth` and `/api/data`, forwarded to Neon), because Safari blocks sign-in cookies from other sites.
 
 ### App state
 
@@ -197,7 +192,7 @@ The reset-password screen shows when Supabase confirms the user came from a reco
 
 ### Data access
 
-All database access goes through `src/shared/data/` (`cloud.ts` for Supabase, `local.ts` for the offline build). Errors are thrown, never swallowed. Online, one SQL function sends everything in one request, so the PostgREST row limit (1000 by default) never truncates a list, and sends nothing when nothing changed. The last data seen is kept on the device until you sign out, so the app opens at once.
+All database access goes through `src/shared/data/` (`cloud.ts` for Neon, `local.ts` for the offline build). Errors are thrown, never swallowed. Online, one SQL function sends everything in one request, so the PostgREST row limit (1000 by default) never truncates a list, and sends nothing when nothing changed. The last data seen is kept on the device until you sign out, so the app opens at once.
 
 ### Money
 
@@ -211,7 +206,7 @@ Amounts are stored as `numeric(14,2)` in Postgres and summed in whole cents on t
 
 - Node.js 22 or newer
 - Nothing else for the default offline app (data stays in the browser)
-- For the cloud build only: a Supabase project, and optionally Docker Desktop for a local database
+- For the online version only: a Neon project
 
 ### 1. Clone the repository
 
@@ -226,18 +221,15 @@ cd PaceExpense
 npm install
 ```
 
-### 3. Configure environment variables (cloud build only)
+### 3. Configure the environment (online version only)
 
-The offline app needs none. For `npm run dev:cloud`, create a `.env` file in the project root:
+The offline app needs nothing. For `npm run dev:cloud`, create a `.env.local` file in the project root with the Data API URL from your Neon project (`neon env pull` does it for you):
 
 ```env
-VITE_SUPABASE_URL=your_supabase_project_url
-VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
+NEON_DATA_API_URL=https://ep-example.apirest.ap-southeast-1.aws.neon.tech/neondb/rest/v1
 ```
 
-You can find both values in the Supabase dashboard under **Project Settings → API**. `npm run build:cloud` stops if one is missing or if the key is a secret one.
-
-Optional: `VITE_SUPABASE_REGION` (faster voice agent) and `VITE_CLOUD_AI=1` (only if you also deploy `finance-chat` and `capture-parse`; without it the AI features use your own key from Settings).
+It is an address, not a secret. Never put the database connection string here; the build refuses it. Signing in from your own computer works while "Allow Localhost" is on in Neon.
 
 ### 4. Run the app locally
 
@@ -253,95 +245,57 @@ Open `http://localhost:5173` in your browser.
 
 | Command | What it does |
 |---|---|
-| `npm run dev` / `npm run dev:cloud` | Dev server (offline app, the default / Supabase build) |
+| `npm run dev` / `npm run dev:cloud` | Dev server (offline app, the default / online version) |
 | `npm run build` / `npm run build:cloud` | Type-check and production build (`dist/` / `dist-cloud/`) |
 | `npm run lint` | ESLint |
-| `npm run typecheck` | TypeScript for the app |
-| `npm run typecheck:functions` | Deno type-check for the edge functions |
-| `npm test` | Unit tests (Vitest) |
+| `npm run typecheck` | TypeScript for the app and the server |
+| `npm test` | Unit tests (Vitest), with the real agent server and database schema on an in-memory Postgres |
 | `npm run test:e2e` | End-to-end tests (Playwright, against the offline build) |
-| `npm run db:start` / `npm run db:reset` | Local Supabase stack (needs Docker) |
-| `npm run db:push` | Apply new migrations to the linked project |
-| `npm run db:types` | Regenerate `src/shared/types/database.ts` from the linked project |
-| `npm run functions:deploy` | Deploy the two AI edge functions |
-| `npm run agent:test` | Test the voice agent's server against an in-memory Postgres |
-| `npm run agent:deploy` | Build and deploy the voice agent's server |
+| `npm run agent:build` | Bundle the voice agent's server (part of `build:cloud`) |
 
-## Database
+## Put it online
 
-The whole schema lives in `supabase/migrations/`. On a new project, `npx supabase link` followed by `npm run db:push` creates everything.
+Free on both sites, and all of it happens in the browser.
 
-On the existing project, the first four migrations already exist in the database (they were applied by hand), so mark them as applied once, then push only the new ones:
+**1. Database and sign-in, on [neon.com](https://neon.com)**
 
-```bash
-npx supabase login
-npx supabase link --project-ref <your-project-ref>
-npx supabase migration repair --status applied 20260101000000 20260101000100 20260101000200 20260824190000
-npm run db:push
-npm run db:types
-```
+1. Create a project. Region: Singapore (`ap-southeast-1`), where `vercel.ts` runs the voice agent's server. Postgres version: 18 or lower.
+2. Open Postgres database → Data API. Tick "Use Neon Auth" and click "Enable Data API".
+3. Open the SQL Editor, paste everything in `db/schema.sql`, and run it once.
+4. Go back to the Data API page and click "Refresh schema cache". Copy the Data API URL; it ends in `/rest/v1`.
 
-Apply migrations before deploying the edge functions, because the functions call the SQL functions those migrations create.
+With the Neon command-line tool the same takes `neon link`, `neon deploy` (it turns on what `neon.ts` lists and writes the address to `.env.local`), `neon psql production -- --single-transaction -f db/schema.sql` and `neon data-api refresh-schema`.
 
----
+**2. The app, on [vercel.com](https://vercel.com)**
 
-## Supabase configuration
+1. Import this GitHub repository and leave the build settings as they are.
+2. Add one environment variable: `NEON_DATA_API_URL`, with the URL from step 4.
+3. Deploy, and note the address it gives you, such as `https://your-app.vercel.app`. Every push to GitHub updates it from then on.
 
-For password reset and auth redirects to work correctly, configure Supabase Auth URLs carefully.
+**3. Connect the two**
 
-### Development
+1. In Neon, open Auth → Configuration → Domains and add that address, with `https://` and without a slash at the end. Signing in fails without this.
+2. Open the app and create your account.
+3. In Neon, under Settings → Better Auth, turn off "Sign-up with Email" so nobody else can make an account, and turn off "Allow Localhost".
+4. To bring entries from the offline app: use "Back up now" there, then Settings → Backups → "Restore from a file" here.
 
-- **Site URL:** `http://localhost:5173`
-- **Redirect URLs:** `http://localhost:5173/**`
-
-### Production
-
-- **Site URL:** your Vercel address, for example `https://your-app.vercel.app`
-- **Redirect URLs:** the same address followed by `/**`
-
-If you use both local development and deployment, include both sets of URLs in the allow list.
-
----
-
-## Deployment
-
-The app is ready to deploy on Vercel or any static hosting provider that supports Vite apps.
-
-### Vercel steps
-
-`vercel.json` builds the online (Supabase) version, so the phone, the laptop and the voice agent share the same data.
-
-1. Push the repository to GitHub and import it into Vercel. Leave the build settings as they are.
-2. Add the environment variables `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_SUPABASE_REGION` (for example `ap-south-1`).
-3. Deploy.
-4. In Supabase, under Authentication → URL Configuration, set the Site URL to your Vercel address.
-
-To host the offline version instead, change `vercel.json` to `npm run build` and `dist`.
+For a voice agent nearer to a database in another region, change `regions` in `vercel.ts`. The offline version needs none of this: `npm run build` makes a plain static site in `dist/` that any host can serve.
 
 ---
 
 ## Voice agent
 
-Pace can be run by voice from Claude, or any agent that speaks MCP: ask what you spent, add entries, change budgets and goals, undo. The server is one Supabase Edge Function (`pace-mcp`). It runs the app's own calculations and no AI, so its figures always match the app.
+Pace can be run by voice from Claude, or any agent that speaks MCP: ask what you spent, add entries, change budgets and goals, undo. The server is part of the app on Vercel, at `/api/mcp`. It runs the app's own calculations and no AI, so its figures always match the app.
 
 No AI key is needed here. The agent you talk to understands the sentence and fills in the amount, name and date; Pace picks the category from your past entries, works out the budget and saves. The OpenRouter and Deepgram keys in Settings are only for the AI inside the app.
 
 ### Set it up
 
-1. Create a free Supabase project. Pick the region closest to you (Mumbai is `ap-south-1`).
-2. Put the project's values in `.env`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (the publishable key, `sb_publishable_…`) and `VITE_SUPABASE_REGION`. Never put the secret key there.
-3. Create the tables and the server:
-   ```bash
-   npx supabase login
-   npx supabase link --project-ref <your-project-ref>
-   npm run db:push
-   npm run agent:deploy
-   ```
-4. In Supabase, under Authentication → URL Configuration, set the Site URL to your Vercel address so the confirmation email leads back to the app. Open the app there, create your account and confirm the email. Then turn off new sign-ups in Supabase, under Authentication.
-5. To bring entries from the offline app: use "Back up now" there, then Settings → Backups → "Restore from a file" here.
-6. In Settings → Voice agent, make a key and copy it.
-7. In Claude on the web, under Connectors, add a custom connector. Paste the server address from Settings, choose API key, send it as `x-api-key`, and paste the key. The connector then shows up in the phone app too.
-8. Open the connector's tool permissions and set the tools you trust to "Always allow", at least the ones that read and "Add spending or income". Otherwise Claude asks before each use, which gets in the way by voice.
+First [put the app online](#put-it-online). Then:
+
+1. In Settings → Voice agent, make a key and copy it.
+2. In Claude on the web, under Connectors, add a custom connector. Paste the server address from Settings, choose API key, send it as `x-api-key`, and paste the key. The connector then shows up in the phone app too.
+3. Open the connector's tool permissions and set the tools you trust to "Always allow", at least the ones that read and "Add spending or income". Otherwise Claude asks before each use, which gets in the way by voice.
 
 Try: "How am I doing this month?", "I spent 200 on an auto and 450 on lunch", "Undo that", "Set a 3,000 budget for transport".
 
@@ -355,7 +309,7 @@ Try: "How am I doing this month?", "I spent 200 on an auto and 450 on lunch", "U
 
 ### Check it
 
-`npm run agent:test` runs the real server and migrations against an in-memory Postgres; nothing needs to be installed or deployed.
+`npm test` runs the real server and `db/schema.sql` against an in-memory Postgres; nothing needs to be installed or deployed.
 
 ---
 
@@ -374,7 +328,7 @@ The browser icon and Apple touch icon are served from `public/` so they work in 
 
 - Currency formatting is handled through the app’s currency hook, so amounts stay consistent across the UI.
 - Navigation uses TanStack Router with real paths (`/transactions`, `/budgets`, …); old `/#page` links are redirected.
-- Supabase schema and auth settings must be configured correctly for login, recovery, and persistence to work as expected.
+- Neon's free database sleeps when nobody uses it, so the first request after a pause takes a moment longer.
 
 ---
 

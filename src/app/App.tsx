@@ -6,7 +6,6 @@ import { BackupProvider } from '@/shared/context/BackupContext';
 import { router } from '@/app/router';
 import { ToastContainer } from '@/app/Toast';
 import { AuthPage } from '@/features/auth/AuthPage';
-import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage';
 import { UpdatePrompt } from '@/app/UpdatePrompt';
 import { InstallPrompt } from '@/app/InstallPrompt';
 import { Button } from '@/shared/ui/Button';
@@ -14,7 +13,7 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 import brandIcon from '@/assets/icon.png';
 
 function AppContent() {
-  const { user, isLoading, isOffline, retry, isRecovery } = useAuth();
+  const { user, isLoading, isOffline, retry } = useAuth();
 
   // Show full-screen loader while checking auth session
   if (isLoading) {
@@ -39,10 +38,6 @@ function AppContent() {
         />
       </main>
     );
-  }
-
-  if (isRecovery) {
-    return <ResetPasswordPage />;
   }
 
   // Not logged in — show auth page

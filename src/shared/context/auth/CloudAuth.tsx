@@ -1,57 +1,88 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { isAuthRetryableFetchError, type AuthError, type Session } from '@supabase/supabase-js';
-import { SESSION_KEY, supabase } from '@/shared/lib/supabase';
+import { AuthError, authRequest, checkUser, onUser, signedIn, signOutHere, storedUser, UNREACHABLE } from '@/shared/lib/session';
 import { savedCopy } from '@/shared/data/savedCopy';
-import { NO_CONNECTION } from '@/shared/lib/network';
 import { queryClient } from '@/shared/lib/queryClient';
 import { setAiConfig } from '@/shared/ai/aiConfig';
-import type { AppUser, AuthContextType, SignUpResult } from '@/shared/context/auth/types';
+import type { AuthContextType, AuthResult } from '@/shared/context/auth/types';
 
-// Listened to from the start: it fires once, right after the link is read,
-// which can be before the provider mounts.
-let recoveryLinkUsed = false;
-supabase.auth.onAuthStateChange(event => {
-    if (event === 'PASSWORD_RECOVERY') recoveryLinkUsed = true;
+const WORDS: Record<string, string> = {
+    INVALID_EMAIL_OR_PASSWORD: 'That email and password do not match.',
+    EMAIL_PASSWORD_SIGN_UP_DISABLED: 'New accounts are turned off.',
+    USER_ALREADY_EXISTS: 'There is already an account with that email. Sign in instead.',
+    USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: 'There is already an account with that email. Sign in instead.',
+    INVALID_PASSWORD: 'That is not your current password.',
+    INVALID_OTP: 'That code is not right. Check the newest email.',
+    OTP_EXPIRED: 'That code has expired. Ask for a new one.',
+    TOO_MANY_ATTEMPTS: 'Too many wrong codes. Ask for a new one.',
+    // The same answer a wrong code gets, so nobody learns who has an account.
+    USER_NOT_FOUND: 'That code is not right. Check the newest email.',
+    TOO_MANY_REQUESTS: 'Too many tries. Wait a few minutes, then try again.',
+    INVALID_ORIGIN: 'Neon does not know this address yet. Add it to the trusted domains in Neon’s Auth settings.',
+};
+
+const problemOf = (err: unknown) => {
+    if (err instanceof AuthError) return WORDS[err.code] ?? err.message;
+    console.error('Signing in failed', err);
+    return err instanceof Error ? err.message : String(err);
+};
+
+/** What went wrong, or null. */
+const attempt = async (work: () => Promise<unknown>): Promise<string | null> => {
+    try {
+        await work();
+        return null;
+    } catch (err) {
+        return problemOf(err);
+    }
+};
+
+async function signIn(email: string, password: string): Promise<AuthResult> {
+    try {
+        await authRequest('sign-in/email', { email, password });
+        await signedIn();
+        return { status: 'ok' };
+    } catch (err) {
+        if (err instanceof AuthError && err.code === 'EMAIL_NOT_VERIFIED') return { status: 'needs-code' };
+        return { status: 'error', message: problemOf(err) };
+    }
+}
+
+async function signUp(email: string, password: string): Promise<AuthResult> {
+    try {
+        const response = await authRequest('sign-up/email', { email, password, name: email.split('@')[0] });
+        const { token } = await response.json() as { token: string | null };
+        // No session yet means the address has to be confirmed first.
+        if (!token) return { status: 'needs-code' };
+        await signedIn();
+        return { status: 'ok' };
+    } catch (err) {
+        return { status: 'error', message: problemOf(err) };
+    }
+}
+
+const confirmEmail = async (email: string, password: string, code: string): Promise<AuthResult> => {
+    const problem = await attempt(() => authRequest('email-otp/verify-email', { email, otp: code }));
+    return problem ? { status: 'error', message: problem } : signIn(email, password);
+};
+
+const sendConfirmCode = (email: string) => attempt(() => authRequest('email-otp/send-verification-otp', { email, type: 'email-verification' }));
+const sendResetCode = (email: string) => attempt(() => authRequest('email-otp/request-password-reset', { email }));
+
+const resetPassword = (email: string, code: string, password: string) => attempt(async () => {
+    await authRequest('email-otp/reset-password', { email, otp: code, password });
+    await authRequest('sign-in/email', { email, password });
+    await signedIn();
 });
 
-/** Why an email link didn't work, as Supabase puts it in the address. */
-function readLinkError(): string | null {
-    const params = new URLSearchParams(window.location.hash.slice(1));
-    if (!params.get('error_code') && !params.get('error_description')) return null;
-    window.history.replaceState({}, '', window.location.pathname);
-    return params.get('error_code') === 'otp_expired'
-        ? 'That email link has expired or was already used. Ask for a new one.'
-        : params.get('error_description') ?? 'That email link did not work. Ask for a new one.';
-}
-const linkError = readLinkError();
+const changePassword = (current: string, next: string) => attempt(() => authRequest('change-password', { currentPassword: current, newPassword: next }));
 
-/** Whoever was signed in last time, so the app opens at once while the sign-in is renewed. */
-function storedUser(): AppUser | null {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    try {
-        const { user } = JSON.parse(raw) as Session;
-        return { id: user.id, email: user.email };
-    } catch (err) {
-        console.warn('The saved sign-in is unreadable', err);
-        return null;
-    }
-}
-
-const plain = (error: AuthError | null): string | null => {
-    if (!error) return null;
-    if (isAuthRetryableFetchError(error)) return NO_CONNECTION;
-    switch (error.code) {
-        case 'invalid_credentials': return 'That email and password do not match.';
-        case 'email_not_confirmed': return 'Confirm your email first: open the link we sent you, then sign in.';
-        case 'signup_disabled': return 'New accounts are turned off.';
-        case 'user_already_exists': return 'There is already an account with that email. Sign in instead.';
-        case 'same_password': return 'That is your current password. Choose a different one.';
-        case 'over_email_send_rate_limit': return 'Too many emails were sent. Wait a while, then try again.';
-        case 'over_request_rate_limit': return 'Too many tries. Wait a few minutes, then try again.';
-        default: return error.message;
-    }
+// This device only: signing out on the laptop must not sign the phone out.
+const signOut = async () => {
+    const problem = await attempt(signOutHere);
+    // The next person on this device must not use this one's keys.
+    if (!problem) setAiConfig({ openrouterKey: '', deepgramKey: '' });
+    return problem;
 };
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -60,104 +91,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState(storedUser);
     const [isLoading, setIsLoading] = useState(!user);
     const [isOffline, setIsOffline] = useState(false);
-    const [isRecovery, setIsRecovery] = useState(recoveryLinkUsed);
 
-    // Tokens refresh all the time; the user object changes only when the person does.
-    const applySession = useCallback((session: Session | null) => {
-        const next = session?.user ?? null;
-        setUser(prev => {
-            if (!next) return null;
-            return prev?.id === next.id && prev.email === next.email ? prev : { id: next.id, email: next.email };
-        });
-        setIsOffline(false);
+    const retry = useCallback(() => checkUser().then(() => undefined, err => {
+        // Not reaching the server is not the same as being signed out.
+        if (!(err instanceof AuthError && err.code === UNREACHABLE)) console.error('Could not check the sign-in:', err);
+        setIsOffline(true);
         setIsLoading(false);
-    }, []);
-
-    const checkSession = useCallback(() => supabase.auth.getSession().then(({ data, error }) => {
-        // Without a connection an old token can't be renewed, which is not the same as being signed out.
-        if (error && isAuthRetryableFetchError(error)) {
-            setIsOffline(true);
-            setIsLoading(false);
-            return;
-        }
-        if (error) console.error('The saved sign-in is no longer valid:', error.message);
-        applySession(data.session);
-    }), [applySession]);
+    }), []);
 
     useEffect(() => {
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-            // checkSession reads the first session, and can tell offline from signed out.
-            if (event === 'INITIAL_SESSION') return;
-            if (event === 'PASSWORD_RECOVERY') setIsRecovery(true);
-            if (event === 'SIGNED_OUT') {
+        const stop = onUser(next => {
+            if (!next) {
                 // Drop the signed-out user's cached finances and chat so they
                 // don't linger in memory on a shared device.
                 queryClient.clear();
                 savedCopy.clear().catch(err => console.error('Could not remove the copy on this device:', err));
-                recoveryLinkUsed = false;
-                setIsRecovery(false);
             }
-            applySession(session);
+            // Checked all the time; the user object changes only when the person does.
+            setUser(prev => (next && prev?.id === next.id && prev.email === next.email ? prev : next));
+            setIsOffline(false);
+            setIsLoading(false);
         });
-        void checkSession();
-        // Renewing a token with a bad connection retries for half a minute; say so well before that.
+        void retry();
+        // Say so well before a bad connection gives up by itself.
         const slow = setTimeout(() => setIsLoading(loading => {
             if (loading) setIsOffline(true);
             return false;
         }), 8000);
         return () => {
             clearTimeout(slow);
-            subscription.unsubscribe();
+            stop();
         };
-    }, [applySession, checkSession]);
+    }, [retry]);
 
     useEffect(() => {
         if (!isOffline) return;
-        const retry = () => void checkSession();
-        window.addEventListener('online', retry);
-        return () => window.removeEventListener('online', retry);
-    }, [isOffline, checkSession]);
-
-    const signUp = async (email: string, password: string): Promise<SignUpResult> => {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } });
-        if (error) return { status: 'error', message: plain(error) ?? error.message };
-        if (data.session) return { status: 'signed-in' };
-        // Supabase hides that an email is taken by returning a user with no identities.
-        if (data.user?.identities?.length === 0) return { status: 'error', message: 'There is already an account with that email. Sign in instead.' };
-        return { status: 'confirm-email' };
-    };
-
-    const signIn = async (email: string, password: string): Promise<string | null> => {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        return plain(error);
-    };
-
-    const sendPasswordReset = async (email: string): Promise<string | null> => {
-        const redirectTo = `${window.location.origin}/?type=recovery`;
-        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
-        return plain(error);
-    };
-
-    const updatePassword = async (newPassword: string): Promise<string | null> => {
-        const { error } = await supabase.auth.updateUser({ password: newPassword });
-        return plain(error);
-    };
-
-    const endRecovery = () => {
-        recoveryLinkUsed = false;
-        setIsRecovery(false);
-    };
-
-    // This device only: signing out on the laptop must not sign the phone out.
-    const signOut = async () => {
-        const { error } = await supabase.auth.signOut({ scope: 'local' });
-        // The next person on this device must not use this one's keys.
-        setAiConfig({ openrouterKey: '', deepgramKey: '' });
-        return plain(error);
-    };
+        const again = () => void retry();
+        window.addEventListener('online', again);
+        return () => window.removeEventListener('online', again);
+    }, [isOffline, retry]);
 
     return (
-        <AuthContext.Provider value={{ user, isLoading, isOffline, retry: checkSession, linkError, isRecovery, endRecovery, signUp, signIn, sendPasswordReset, updatePassword, signOut }}>
+        <AuthContext.Provider value={{ user, isLoading, isOffline, retry, signUp, signIn, confirmEmail, sendConfirmCode, sendResetCode, resetPassword, changePassword, signOut }}>
             {children}
         </AuthContext.Provider>
     );

@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from 'react';
-import { FEATURES } from '@/shared/lib/mode';
 
 export type VoiceLanguage = 'en' | 'en-IN' | 'multi' | 'hi';
 export type VoiceEngine = 'deepgram' | 'browser';
@@ -82,8 +81,6 @@ export function useAiReady() {
         config,
         /** Text understanding with the user's own OpenRouter key. */
         own,
-        /** Any AI at all: own key, or the cloud build's edge functions. */
-        text: own || FEATURES.ai,
         voice: config.deepgramKey.trim().length > 0 ? ('deepgram' as const) : speechApi ? ('browser' as const) : null,
     };
 }

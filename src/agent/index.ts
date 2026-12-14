@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Agent, Json, Reply, Store, ToolInfo } from '../../supabase/functions/pace-mcp/contract';
+import type { Agent, Json, Reply, Store, ToolInfo } from '@/agent/contract';
 import cardHtml from '@/agent/card.html?raw';
 import { AgentError, buildCtx, type Ctx } from '@/agent/context';
 import { budgetsFor, compare, overview, recentChanges, search } from '@/agent/reads';
