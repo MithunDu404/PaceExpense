@@ -18,8 +18,9 @@ CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests, both builds an
 
 ## Environment
 
-There is nothing to set, here or on Vercel. The two Neon addresses are written out in `vercel.json` (its first two rewrites);
-`server/neon.ts` reads them from there for the agent's server and for Vite's proxy, so `npm run dev:cloud` works on the real data.
+There is nothing to set, here or on Vercel. Neon's address is written out in `vercel.json` (its `/api/data` rewrite);
+`server/neon.ts` reads it from there, works out the sign-in one, and gives both to the functions
+in `api/` and to Vite's proxy, so `npm run dev:cloud` works on the real data.
 They are not secrets. Keep that file plain: Vercel checks it before any setting or code exists, so a `vercel.ts` that computes
 them fails the deploy. No code here reads a database password; keep it so. (`neon env pull` writes `DATABASE_URL` to the
 git-ignored `.env.local`. That is for the `neon` tool and you; never print it, and never give it to Vercel.)
@@ -42,7 +43,7 @@ for `src/`.
   `features/` never import `app/`.
 - `src/shared/`: `ui/` primitives, `context/` providers, `data/` data layer, `lib/` (money,
   budgets, currency, session, neon), `hooks/`, `ai/`, `types/`.
-- `src/agent/`, `server/`, `api/`: the voice agent's tools, its MCP server, and the Vercel function that serves it.
+- `src/agent/`, `server/`, `api/`: the voice agent's tools, its MCP server with the way to Neon's sign-in, and the Vercel functions that serve them.
 - `db/schema.sql`: the whole online database. `vercel.json`: hosting, and the forwarding to Neon.
 - The **offline build is the default** (single user, data in IndexedDB, no backend; the
   owner runs it that way for now). Build-mode aliases `@data-impl`, `@auth-impl`
@@ -102,6 +103,7 @@ for `src/`.
 - Neon, without any client library: `shared/lib/session.ts` signs in through Neon Auth (Better Auth) at `/api/auth` and keeps the
   15-minute data token; `shared/lib/neon.ts` speaks PostgREST to the Data API at `/api/data`. Both go through our own address
   (`vercel.json`; Vite's proxy in dev), because Safari drops the sign-in cookie when it comes from another site.
+  Data is a plain rewrite. Sign-in goes through `server/auth.ts`, since Vercel adds `x-forwarded-host` and Neon Auth then refuses (INVALID_HOSTNAME).
   `checkUser` throws when the server can't be reached; only an answer of "nobody" signs someone out.
 - The online app opens from a copy of the last data on this device (`shared/data/savedCopy.ts`, Cache storage) and the
   user in `localStorage` `pace-user`, then checks with the server. Signing out removes both. Raise its `VERSION` when `UserData` changes.

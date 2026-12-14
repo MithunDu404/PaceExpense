@@ -167,7 +167,7 @@ src/
 ├── agent/            # The voice agent's tools
 └── styles/           # Design tokens
 server/               # The voice agent's MCP server
-api/mcp.js            # The Vercel function that serves it
+api/                  # The Vercel functions: the MCP server, and the way to Neon's sign-in
 db/schema.sql         # The complete online database
 vercel.json           # Hosting: build, forwarding to Neon, headers
 neon.ts               # Which Neon services the project uses
@@ -223,7 +223,7 @@ npm install
 
 ### 3. Point it at your Neon project (online version only)
 
-The offline app needs nothing. For `npm run dev:cloud`, put your project's two addresses in `vercel.json`, as [Put it online](#put-it-online) describes. Signing in from your own computer works while "Allow Localhost" is on in Neon. It uses the same data as the published app.
+The offline app needs nothing. For `npm run dev:cloud`, put your project's address in `vercel.json`, as [Put it online](#put-it-online) describes. Signing in from your own computer works while "Allow Localhost" is on in Neon. It uses the same data as the published app.
 
 ### 4. Run the app locally
 
@@ -257,7 +257,7 @@ Free on both sites, and all of it happens in the browser.
 2. Open Postgres database → Data API. Tick "Use Neon Auth" and click "Enable Data API".
 3. Open the SQL Editor, paste everything in `db/schema.sql`, and run it once.
 4. Go back to the Data API page and click "Refresh schema cache". Copy the Data API URL; it ends in `/rest/v1`.
-5. In `vercel.json`, put that URL in the `/api/data` line, and the Auth URL (shown on the Auth page, ending in `/auth`) in the `/api/auth` line, each followed by `/:path*`. They are addresses, not secrets. Never put the database connection string there.
+5. In `vercel.json`, put that URL in the `/api/data` line, followed by `/:path*`. It is an address, not a secret. Never put the database connection string there.
 
 With the Neon command-line tool the same takes `neon link`, `neon deploy` (it turns on what `neon.ts` lists), `neon psql production -- --single-transaction -f db/schema.sql` and `neon data-api refresh-schema`.
 

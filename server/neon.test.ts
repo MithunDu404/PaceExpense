@@ -7,11 +7,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test('sign-in and data are forwarded to one Neon project, with no password in the address', () => {
-  const project = (url: string) => url.replace(/\.(apirest|neonauth)\./, '.').replace(/\/(rest\/v1|auth)$/, '');
+test('the address in vercel.json gives both services, and holds no password', () => {
   expect(NEON.auth).toMatch(/^https:\/\/[^/@]+\.neonauth\.[^/@]+\/\w+\/auth$/);
   expect(NEON.data).toMatch(/^https:\/\/[^/@]+\.apirest\.[^/@]+\/\w+\/rest\/v1$/);
-  expect(project(NEON.auth)).toBe(project(NEON.data));
 });
 
 test('the agent’s server asks for a token once, and again when it runs out', async () => {

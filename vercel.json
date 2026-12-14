@@ -5,7 +5,7 @@
   "outputDirectory": "dist-cloud",
   "regions": ["sin1"],
   "rewrites": [
-    { "source": "/api/auth/:path*", "destination": "https://ep-lingering-glitter-biuqzbw5.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth/:path*" },
+    { "source": "/api/auth/(.*)", "destination": "/api/auth?path=$1" },
     { "source": "/api/data/:path*", "destination": "https://ep-lingering-glitter-biuqzbw5.apirest.c-5.ap-southeast-1.aws.neon.tech/neondb/rest/v1/:path*" },
     { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
   ],

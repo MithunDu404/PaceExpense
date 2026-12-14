@@ -33,7 +33,7 @@ function AppContent() {
         <EmptyState
           icon={<WifiOff className="w-5 h-5" />}
           title="No connection"
-          description="Pace can't reach your account right now. You are still signed in, and it carries on by itself once you are back online."
+          description="Pace can't reach its server right now. It carries on by itself once the connection is back."
           action={<Button onClick={() => void retry()}>Try again</Button>}
         />
       </main>

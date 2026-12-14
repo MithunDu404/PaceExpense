@@ -3,7 +3,7 @@ import type { AppUser } from '@/shared/context/auth/types';
 
 // Signing in with Neon Auth, which runs Better Auth. The sign-in itself is a cookie no
 // script can read; from it comes a token for the data, good for a quarter of an hour.
-// Both go through this site's own address, /api (see vercel.json).
+// Both go through this site's own address, /api (see vercel.json and server/auth.ts).
 
 export class AuthError extends Error {
     code: string;
