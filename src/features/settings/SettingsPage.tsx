@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { RefreshCw, LogOut, Trash2, Sun, Moon, Monitor } from 'lucide-react';
 import { useApp } from '@/shared/context/AppContext';
 import { useAuth } from '@/shared/context/AuthContext';
 import { useTheme, type ThemePreference } from '@/shared/context/ThemeContext';
 import { useBackup } from '@/shared/context/BackupContext';
-import type { AppSettings } from '@/shared/types';
-import { agentAccess, clearAllUserData, clearAllCategories, initializeUserData } from '@/shared/data/db';
+import { agentAccess, restoreUserData } from '@/shared/data/db';
+import { DEFAULT_CATEGORIES } from '@/shared/data/types';
+import { roundMoney } from '@/shared/lib/money';
 import { hashPin } from '@/shared/lib/security';
 import { CURRENCIES } from '@/shared/lib/currency';
 import { FEATURES } from '@/shared/lib/mode';
@@ -13,7 +14,9 @@ import { Button } from '@/shared/ui/Button';
 import { Field } from '@/shared/ui/Field';
 import { Input, Select } from '@/shared/ui/Input';
 import { Segmented } from '@/shared/ui/Segmented';
+import { AmountField } from '@/shared/ui/AmountField';
 import { Sheet } from '@/shared/ui/Sheet';
+import { NewPasswordForm } from '@/features/auth/NewPasswordForm';
 import { OfflineAppCard } from '@/features/settings/OfflineAppCard';
 import { CycleStartPicker } from '@/features/settings/CycleStartPicker';
 import { BackupSection } from '@/features/settings/BackupSection';
@@ -40,39 +43,44 @@ const themeOptions: { value: ThemePreference; label: string; icon: React.ReactNo
 
 export function SettingsPage() {
     const {
-        settings, updateSettings, addToast, refreshData,
+        settings, categories, updateSettings, addToast, refreshData, isIncomeLocked,
     } = useApp();
     const { snapshot, restoreSnapshot } = useBackup();
     const { user, signOut } = useAuth();
     const { preference, setPreference } = useTheme();
-    const [form, setForm] = useState<AppSettings>({ ...settings });
+    // Only what was changed here, so a reload in the background can't undo typing.
+    const [draft, setDraft] = useState<{ currency?: string; goal?: string }>({});
+    const [savingMoney, setSavingMoney] = useState(false);
+    const [passwordOpen, setPasswordOpen] = useState(false);
     const [working, setWorking] = useState(false);
     const [pinForm, setPinForm] = useState({ currentPin: '', newPin: '', confirmPin: '' });
     const [pinWorking, setPinWorking] = useState(false);
     const [confirmDialog, setConfirmDialog] = useState<null | 'clear' | 'reset'>(null);
 
-    useEffect(() => { setForm({ ...settings }); }, [settings]);
-    const moneyChanged = form.currency !== settings.currency || form.monthlyIncomeGoal !== settings.monthlyIncomeGoal;
+    const currency = draft.currency ?? settings.currency;
+    const goal = draft.goal ?? (settings.monthlyIncomeGoal ? String(settings.monthlyIncomeGoal) : '');
+    const goalAmount = roundMoney(parseFloat(goal) || 0);
+    const moneyChanged = currency !== settings.currency || goalAmount !== settings.monthlyIncomeGoal;
 
-    const handleCurrencyChange = (code: string) => {
-        const cur = CURRENCIES.find(c => c.code === code);
-        if (cur) setForm(f => ({ ...f, currency: cur.code, currencySymbol: cur.symbol }));
-    };
-
-    const handleSave = async () => {
-        await updateSettings(form);
+    const handleSave = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const chosen = CURRENCIES.find(c => c.code === currency);
+        if (!moneyChanged || !chosen) return;
+        setSavingMoney(true);
+        const ok = await updateSettings({ ...settings, currency: chosen.code, currencySymbol: chosen.symbol, monthlyIncomeGoal: goalAmount });
+        setSavingMoney(false);
+        if (ok) setDraft({});
     };
 
     const handleEnablePin = async () => {
         if (!/^[0-9]{4}$/.test(pinForm.newPin)) { addToast('PIN must be 4 digits.', 'error'); return; }
-        if (pinForm.newPin !== pinForm.confirmPin) { addToast('PIN confirmation does not match.', 'error'); return; }
+        if (pinForm.newPin !== pinForm.confirmPin) { addToast('The two PINs are not the same.', 'error'); return; }
         setPinWorking(true);
         const pinHash = await hashPin(pinForm.newPin);
-        const ok = await updateSettings({ ...settings, incomePinEnabled: true, incomePinHash: pinHash });
+        const ok = await updateSettings({ ...settings, incomePinEnabled: true, incomePinHash: pinHash }, 'Income PIN is on');
         setPinWorking(false);
         if (!ok) return;
         setPinForm({ currentPin: '', newPin: '', confirmPin: '' });
-        addToast('Income PIN enabled.');
     };
 
     const handleChangePin = async () => {
@@ -80,18 +88,17 @@ export function SettingsPage() {
         if (!/^[0-9]{4}$/.test(pinForm.currentPin) || !/^[0-9]{4}$/.test(pinForm.newPin)) {
             addToast('PIN must be 4 digits.', 'error'); return;
         }
-        if (pinForm.newPin !== pinForm.confirmPin) { addToast('PIN confirmation does not match.', 'error'); return; }
+        if (pinForm.newPin !== pinForm.confirmPin) { addToast('The two PINs are not the same.', 'error'); return; }
         setPinWorking(true);
         const currentHash = await hashPin(pinForm.currentPin);
         if (currentHash !== settings.incomePinHash) {
             setPinWorking(false); addToast('Current PIN is incorrect.', 'error'); return;
         }
         const newHash = await hashPin(pinForm.newPin);
-        const ok = await updateSettings({ ...settings, incomePinEnabled: true, incomePinHash: newHash });
+        const ok = await updateSettings({ ...settings, incomePinEnabled: true, incomePinHash: newHash }, 'PIN changed');
         setPinWorking(false);
         if (!ok) return;
         setPinForm({ currentPin: '', newPin: '', confirmPin: '' });
-        addToast('Income PIN updated.');
     };
 
     const handleDisablePin = async () => {
@@ -106,48 +113,40 @@ export function SettingsPage() {
             }
         }
         setPinWorking(true);
-        const ok = await updateSettings({ ...settings, incomePinEnabled: false, incomePinHash: null });
+        const ok = await updateSettings({ ...settings, incomePinEnabled: false, incomePinHash: null }, 'Income PIN is off');
         setPinWorking(false);
         if (!ok) return;
         setPinForm({ currentPin: '', newPin: '', confirmPin: '' });
-        addToast('Income PIN disabled.', 'info');
     };
 
-    const handleClearAll = async () => {
+    /** Empties the app in one step, all or nothing, after keeping a copy. */
+    const startOver = async (what: 'clear' | 'reset') => {
         if (!user) return;
         setWorking(true);
         try {
-            const before = await snapshot('before-clear');
-            await clearAllUserData(user.id);
-            await refreshData();
-            addToast('All data cleared.', 'info', before === null ? undefined : { label: 'Undo', run: () => void restoreSnapshot(before) });
+            const before = await snapshot(what === 'clear' ? 'before-clear' : 'before-reset');
+            await restoreUserData(user.id, {
+                transactions: [], budgets: [], goals: [], settings,
+                categories: what === 'clear' ? categories : DEFAULT_CATEGORIES.map(c => ({ ...c, id: crypto.randomUUID() })),
+            });
+            addToast(
+                what === 'clear' ? 'Entries, budgets and goals cleared.' : 'Back to the default categories.',
+                'info',
+                before === null ? undefined : { label: 'Undo', run: () => void restoreSnapshot(before) },
+            );
         } catch (err) {
-            console.error('Clear data failed:', err);
-            addToast(`Could not clear data. ${err instanceof Error ? err.message : String(err)}`, 'error');
+            console.error('Starting over failed:', err);
+            addToast(`Nothing was cleared. ${err instanceof Error ? err.message : String(err)}`, 'error');
         } finally {
+            await refreshData();
             setWorking(false);
             setConfirmDialog(null);
         }
     };
 
-    const handleResetSampleData = async () => {
-        if (!user) return;
-        setWorking(true);
-        try {
-            const before = await snapshot('before-reset');
-            await clearAllUserData(user.id);
-            await clearAllCategories(user.id);
-            await initializeUserData(user.id);
-            await refreshData();
-            addToast('Reset to the default categories.', 'info', before === null ? undefined : { label: 'Undo', run: () => void restoreSnapshot(before) });
-        } catch (err) {
-            console.error('Reset failed:', err);
-            await refreshData();
-            addToast(`Could not reset data. ${err instanceof Error ? err.message : String(err)}`, 'error');
-        } finally {
-            setWorking(false);
-            setConfirmDialog(null);
-        }
+    const handleSignOut = async () => {
+        const problem = await signOut();
+        if (problem) addToast(problem, 'error');
     };
 
     const displayName = user?.email?.split('@')[0] ?? 'User';
@@ -174,16 +173,17 @@ export function SettingsPage() {
             <h1 className="mb-6 text-title-lg font-semibold text-ink">Settings</h1>
 
             {FEATURES.auth && (
-                <SettingsSection title="Account" description="Your data syncs to your account.">
-                    <div className="flex items-center gap-3">
+                <SettingsSection title="Account" description="Your data is kept in your account, so any device you sign in on shows the same.">
+                    <div className="flex flex-wrap items-center gap-3">
                         <span className="w-10 h-10 rounded-full border border-line-strong flex items-center justify-center text-body font-semibold text-ink shrink-0">
                             {initial}
                         </span>
-                        <span className="flex-1 min-w-0">
+                        <span className="flex-1 min-w-48">
                             <span className="block text-body text-ink truncate">{displayName}</span>
                             <span className="block text-label text-ink-faint truncate">{user?.email}</span>
                         </span>
-                        <Button variant="secondary" onClick={signOut}>
+                        <Button variant="secondary" onClick={() => setPasswordOpen(true)}>Change password</Button>
+                        <Button variant="secondary" onClick={() => void handleSignOut()}>
                             <LogOut className="w-4 h-4" strokeWidth={1.75} /> Sign out
                         </Button>
                     </div>
@@ -200,30 +200,27 @@ export function SettingsPage() {
             </SettingsSection>
 
             <SettingsSection title="Money" description="The currency every amount is shown in, and the monthly income you plan around.">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <Field label="Currency" htmlFor="currency-select">
-                        <Select id="currency-select" value={form.currency} onChange={e => handleCurrencyChange(e.target.value)}>
-                            {CURRENCIES.map(c => (
-                                <option key={c.code} value={c.code}>{c.symbol} {c.name} ({c.code})</option>
-                            ))}
-                        </Select>
-                    </Field>
-                    <Field label="Monthly income goal" htmlFor="income-goal" hint="Used for the savings rate.">
-                        <Input
-                            id="income-goal"
-                            type="number"
-                            min="0"
-                            step="1000"
-                            leading={form.currencySymbol}
-                            value={form.monthlyIncomeGoal}
-                            onChange={e => setForm(f => ({ ...f, monthlyIncomeGoal: parseFloat(e.target.value) || 0 }))}
-                            className="num"
-                        />
-                    </Field>
-                </div>
-                <Button variant="primary" className="mt-4" onClick={handleSave} disabled={!moneyChanged}>
-                    Save changes
-                </Button>
+                <form onSubmit={handleSave}>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Field label="Currency" htmlFor="currency-select" hint="Changes the symbol. Amounts already logged are not converted.">
+                            <Select id="currency-select" value={currency} onChange={e => setDraft(d => ({ ...d, currency: e.target.value }))}>
+                                {CURRENCIES.map(c => (
+                                    <option key={c.code} value={c.code}>{c.symbol} {c.name} ({c.code})</option>
+                                ))}
+                            </Select>
+                        </Field>
+                        {isIncomeLocked ? (
+                            <p className="text-label text-ink-faint sm:self-center">Unlock income to see or change your monthly income goal.</p>
+                        ) : (
+                            <Field label="Monthly income goal" htmlFor="income-goal" hint="Optional. Ask Pace and a voice agent plan around it.">
+                                <AmountField id="income-goal" value={goal} onChange={text => setDraft(d => ({ ...d, goal: text }))} />
+                            </Field>
+                        )}
+                    </div>
+                    <Button type="submit" variant="primary" className="mt-4" loading={savingMoney} disabled={!moneyChanged}>
+                        Save changes
+                    </Button>
+                </form>
             </SettingsSection>
 
             <SettingsSection
@@ -232,6 +229,7 @@ export function SettingsPage() {
                     ? 'Income is behind a PIN. Lock and unlock it from the account menu. It only hides figures on screen; the data itself is not encrypted.'
                     : 'Put income figures behind a 4-digit PIN, for when someone is looking over your shoulder. It only hides figures on screen; the data itself is not encrypted.'}
             >
+                <form onSubmit={e => { e.preventDefault(); void (settings.incomePinEnabled ? handleChangePin() : handleEnablePin()); }}>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {settings.incomePinEnabled && pinInput('currentPin', 'Current PIN')}
                     {pinInput('newPin', settings.incomePinEnabled ? 'New PIN' : 'PIN')}
@@ -240,13 +238,14 @@ export function SettingsPage() {
                 <div className="flex flex-wrap gap-2 mt-4">
                     {settings.incomePinEnabled ? (
                         <>
-                            <Button variant="primary" onClick={handleChangePin} loading={pinWorking}>Change PIN</Button>
-                            <Button variant="secondary" onClick={handleDisablePin} loading={pinWorking}>Turn off</Button>
+                            <Button type="submit" variant="primary" loading={pinWorking}>Change PIN</Button>
+                            <Button type="button" variant="secondary" onClick={handleDisablePin} loading={pinWorking}>Turn off</Button>
                         </>
                     ) : (
-                        <Button variant="primary" onClick={handleEnablePin} loading={pinWorking}>Turn on PIN</Button>
+                        <Button type="submit" variant="primary" loading={pinWorking}>Turn on PIN</Button>
                     )}
                 </div>
+                </form>
             </SettingsSection>
 
             <SettingsSection title="AI" description="Bring your own keys. Pace calls OpenRouter and Deepgram straight from this device.">
@@ -294,29 +293,34 @@ export function SettingsPage() {
             </SettingsSection>
 
             <p className="pt-6 unit-label text-ink-faint">
-                Pace v2.1.0 · {FEATURES.auth ? 'Cloud sync' : 'On this device'}
+                Pace 2.2 · {FEATURES.auth ? 'In your account' : 'On this device'}
             </p>
 
-            <Sheet isOpen={confirmDialog === 'clear'} onClose={() => setConfirmDialog(null)} title="Clear all data?">
+            <Sheet isOpen={confirmDialog === 'clear'} onClose={() => setConfirmDialog(null)} title="Clear entries, budgets and goals?">
                 <div className="p-5 space-y-4">
                     <p className="text-ink-dim text-body">Every entry, budget and goal is deleted. Categories and settings stay. A copy is kept on this device first, so you can undo it.</p>
                     <div className="flex gap-2.5">
                         <Button variant="secondary" className="flex-1" onClick={() => setConfirmDialog(null)}>Keep everything</Button>
-                        <Button variant="danger" className="flex-1" onClick={handleClearAll} loading={working}>Clear data</Button>
+                        <Button variant="danger" className="flex-1" onClick={() => void startOver('clear')} loading={working}>Clear data</Button>
                     </div>
                 </div>
             </Sheet>
 
-            <Sheet isOpen={confirmDialog === 'reset'} onClose={() => setConfirmDialog(null)} title="Reset workspace?">
+            <Sheet isOpen={confirmDialog === 'reset'} onClose={() => setConfirmDialog(null)} title="Reset everything?">
                 <div className="p-5 space-y-4">
                     <p className="text-ink-dim text-body">All entries, budgets, goals and custom categories are deleted and the default categories come back. A copy is kept on this device first, so you can undo it.</p>
                     <div className="flex gap-2.5">
                         <Button variant="secondary" className="flex-1" onClick={() => setConfirmDialog(null)}>Keep everything</Button>
-                        <Button variant="danger" className="flex-1" onClick={handleResetSampleData} loading={working}>Reset</Button>
+                        <Button variant="danger" className="flex-1" onClick={() => void startOver('reset')} loading={working}>Reset</Button>
                     </div>
                 </div>
             </Sheet>
 
+            <Sheet isOpen={passwordOpen} onClose={() => setPasswordOpen(false)} title="Change your password">
+                <div className="p-5">
+                    <NewPasswordForm onDone={() => { setPasswordOpen(false); addToast('Password changed'); }} />
+                </div>
+            </Sheet>
         </div>
     );
 }

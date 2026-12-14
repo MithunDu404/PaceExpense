@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupDue, backupFileName, buildBackup, fingerprint, onlyInFile, validateBackup, type BackupData } from '@/shared/lib/backup';
+import { backupDue, backupFileName, buildBackup, fingerprint, mergeBackup, onlyInFile, validateBackup, type BackupData } from '@/shared/lib/backup';
 
 const data: BackupData = {
     transactions: [{ id: 't1', amount: 120, type: 'expense', categoryId: 'c1', description: 'Lunch', date: '2026-12-10' }],
@@ -74,5 +74,46 @@ describe('backupDue', () => {
         expect(validateBackup({ ...data, budgets: [{ ...data.budgets[0], month: 'soon' }] })).toEqual({ ok: false, reason: 'a budget is damaged.' });
         const undated = validateBackup({ ...data, exportDate: 'junk' });
         expect(undated.ok && undated.value.exportDate).toBe('');
+    });
+});
+
+describe('reading settings from a file', () => {
+    const settingsOf = (settings: unknown) => {
+        const result = validateBackup({ ...data, settings });
+        return result.ok ? result.value.settings : null;
+    };
+    it('keeps what the app can show and drops the rest', () => {
+        expect(settingsOf({ currency: 'XXX', currencySymbol: '?', monthlyIncomeGoal: 'lots', cycleStartDay: 99 })).toEqual({ cycleStartDay: 28 });
+        expect(settingsOf({ currency: 'USD', currencySymbol: 'wrong' })).toEqual({ currency: 'USD', currencySymbol: '$' });
+    });
+    it('never turns on a PIN that has no code behind it', () => {
+        expect(settingsOf({ incomePinEnabled: true })).toEqual({ incomePinEnabled: false, incomePinHash: null });
+    });
+});
+
+describe('mergeBackup', () => {
+    const settings = { currency: 'INR', currencySymbol: '₹', monthlyIncomeGoal: 0, incomePinEnabled: false, incomePinHash: null, cycleStartDay: 1, theme: 'dark' as const };
+    const here = {
+        ...data, settings, budgets: [],
+        transactions: [{ ...data.transactions[0], id: 'mine', categoryId: 'food', date: '2026-12-12' }],
+        categories: [{ ...data.categories[0], id: 'food', name: 'food ' }],
+    };
+    const today = new Date(2026, 11, 14);
+
+    it('matches categories by name and keeps ids, links and the order of days', () => {
+        const file = buildBackup({ ...data, transactions: [{ ...data.transactions[0], budgetId: 'b1' }] });
+        const { data: merged, added } = mergeBackup(file, here, today);
+        expect(merged.categories).toHaveLength(1);
+        expect(merged.transactions.map(t => [t.id, t.categoryId, t.budgetId])).toEqual([['mine', 'food', undefined], ['t1', 'food', 'b1']]);
+        expect(merged.budgets[0].categoryIds).toEqual(['food']);
+        expect(merged.settings).toBe(settings);
+        expect(added.transactions).toHaveLength(1);
+    });
+    it('adds nothing the second time', () => {
+        const file = buildBackup(data);
+        const once = mergeBackup(file, here, today).data;
+        const twice = mergeBackup(file, once, today);
+        expect(twice.data).toEqual(once);
+        expect(twice.added).toEqual({ transactions: [], budgets: [], goals: [] });
     });
 });

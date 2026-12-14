@@ -316,3 +316,34 @@ Deno.test('stays quick and short with 5,000 entries', async () => {
     assert.ok(text.length < 4000, `${name} reply is ${text.length} characters`);
   }
 });
+
+Deno.test('the app deletes a category and its entries and budgets follow', async () => {
+  const { db, asMe } = await setup();
+  await asMe('select delete_category($1, $2)', [CATS.food, CATS.other]);
+  const { rows: moved } = await db.query(`select 1 from transactions where user_id = '${ME}' and category_id = '${CATS.other}'`);
+  assert.equal(moved.length, 2);
+  const { rows: [b] } = await db.query<{ category_ids: string[] }>(`select category_ids from budgets where user_id = '${ME}'`);
+  assert.deepEqual(b.category_ids, [CATS.other]);
+  const { rows: others } = await db.query(`select 1 from transactions where user_id = '${OTHER}' and category_id = '${CATS.other}'`);
+  assert.equal(others.length, 0);
+
+  await asMe('select delete_category($1)', [CATS.other]);
+  const { rows: left } = await db.query(`select 1 from transactions where user_id = '${ME}'`);
+  assert.equal(left.length, 4, 'entries stay, uncategorised');
+  const { rows: [after] } = await db.query<{ category_ids: string[] }>(`select category_ids from budgets where user_id = '${ME}'`);
+  assert.deepEqual(after.category_ids, []);
+  await assert.rejects(asMe('select delete_category($1, $2)', [CATS.transport, CATS.food]), /not there any more/);
+});
+
+Deno.test('a new month start saves with the budgets it moves, or not at all', async () => {
+  const { db, asMe } = await setup();
+  const [{ s }] = await asMe<{ s: Record<string, unknown> }>('select to_jsonb(settings) as s from settings');
+  const [{ b }] = await asMe<{ b: Record<string, unknown> }>('select to_jsonb(budgets) as b from budgets');
+  const save = (budget: unknown) => asMe('select save_cycle_start($1, $2)', [JSON.stringify({ ...s, cycle_start_day: 25 }), JSON.stringify([budget])]);
+  const now = async () => (await db.query(`select cycle_start_day, month from settings join budgets using (user_id) where user_id = '${ME}'`)).rows[0];
+
+  await assert.rejects(save({ ...b, month: '2026-11', amount: -5 }));
+  assert.deepEqual(await now(), { cycle_start_day: 1, month: '2026-12' });
+  await save({ ...b, month: '2026-11' });
+  assert.deepEqual(await now(), { cycle_start_day: 25, month: '2026-11' });
+});

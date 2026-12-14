@@ -77,9 +77,9 @@ describe('assistant actions', () => {
         const p = propose({ kind: 'update_transaction', ref: 't1', amount: null, description: null, categoryId: 'travel', date: null }, store, refs, fmt);
         expect(p).toMatchObject({ problem: null, targetId: 'a', detail: 'category → Travel' });
         const undo = await apply(p, store);
-        expect(store.updateTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', categoryId: 'travel', amount: 250.1 }));
+        expect(store.updateTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', categoryId: 'travel', amount: 250.1 }), { quiet: true });
         await undo!();
-        expect(store.updateTransaction).toHaveBeenLastCalledWith(transactions[0]);
+        expect(store.updateTransaction).toHaveBeenLastCalledWith(transactions[0], { quiet: true });
     });
 
     it('adds a monthly budget quietly and undoes by deleting it', async () => {
@@ -101,7 +101,7 @@ describe('assistant actions', () => {
         const undo = await apply(propose({ kind: 'delete_budget', budgetId: 'b1' }, store, new Refs(), fmt), store);
         expect(await undo!()).toBe(true);
         expect(store.saveBudget).toHaveBeenCalledWith(budget, { quiet: true });
-        expect(vi.mocked(store.updateTransaction).mock.calls).toEqual([[pinned]]);
+        expect(vi.mocked(store.updateTransaction).mock.calls).toEqual([[pinned, { quiet: true }]]);
     });
 
     it('reports a failed mutation with no undo', async () => {

@@ -23,6 +23,7 @@ npm run agent:test            # voice agent server + migrations on an in-memory 
 - Never add/subtract/reduce money with raw `+`: use `src/shared/lib/money.ts`.
 - Budget membership only via `resolveTransactionBudget` (`src/shared/lib/budgets.ts`).
 - Data-layer functions throw; never return `[]` on error. List reads use `fetchAllPages` (PostgREST 1000-row cap).
+- Changes to several rows go through one all-or-nothing data-layer call (an SQL function in the cloud); an Undo reads the query cache, never a render's lists.
 - `AppContext` mutations never throw: they toast the error and resolve to `false`. Check the result before closing a form.
 - New DB field: migration (including `put_user_row`) + `src/shared/types/database.ts` (`npm run db:types`) + `src/shared/data/rows.ts` and `local.ts`.
 - Voice agent: tools in `src/agent/`, bundled into `supabase/functions/pace-mcp/core.js` by `npm run agent:build` (git-ignored, never edit). Run `npm run agent:test` after touching either, or the migrations.

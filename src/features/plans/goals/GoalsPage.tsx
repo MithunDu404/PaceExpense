@@ -14,15 +14,17 @@ import { Segmented } from '@/shared/ui/Segmented';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Sheet } from '@/shared/ui/Sheet';
 import { Money } from '@/shared/ui/Money';
-import { addMoney, sumMoney } from '@/shared/lib/money';
+import { addMoney, roundMoney, sumMoney } from '@/shared/lib/money';
 import { cn } from '@/shared/lib/cn';
 import { PaceMeter } from '@/shared/ui/PaceMeter';
 import { useToday } from '@/shared/hooks/useToday';
 import { goalPace, type GoalPace } from '@/features/plans/goals/goalPace';
 
 function makeEmptyForm() {
-    return { name: '', targetAmount: '', deadline: '', categoryId: '' };
+    return { name: '', targetAmount: '', saved: '', deadline: '', categoryId: '' };
 }
+
+const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 
 type ViewFilter = 'active' | 'completed' | 'all';
 
@@ -41,6 +43,8 @@ export function GoalsPage() {
     const [deleteConfirm, setDeleteConfirm] = useState<Goal | null>(null);
     const [contributeGoal, setContributeGoal] = useState<Goal | null>(null);
     const [contributeAmount, setContributeAmount] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [newId, setNewId] = useState('');
     const [viewFilter, setViewFilter] = useState<ViewFilter>('active');
     const [form, setForm] = useState(makeEmptyForm);
     const today = useToday();
@@ -57,34 +61,45 @@ export function GoalsPage() {
     const totalSaved = sumMoney(activeGoals.map(g => g.currentAmount));
     const completedCount = goals.length - activeGoals.length;
 
-    const handleSave = async () => {
-        const target = parseFloat(form.targetAmount);
-        if (!form.name.trim() || !(target > 0) || !form.deadline) return;
+    /** One save at a time, so a double tap can't count twice. */
+    const save = async (goal: Goal) => {
+        if (saving) return false;
+        setSaving(true);
+        const ok = await saveGoal(goal);
+        setSaving(false);
+        return ok;
+    };
+
+    const handleSave = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (isSaveDisabled) return;
+        const target = roundMoney(parseFloat(form.targetAmount));
+        const saved = roundMoney(parseFloat(form.saved) || 0);
         const now = new Date().toISOString();
         const goal: Goal = {
-            id: editingGoal?.id || crypto.randomUUID(),
+            id: editingGoal?.id ?? newId,
             name: form.name.trim(),
             targetAmount: target,
-            currentAmount: editingGoal?.currentAmount ?? 0,
+            currentAmount: saved,
             deadline: form.deadline,
             categoryId: form.categoryId || undefined,
-            status: editingGoal?.status ?? 'active',
+            status: saved >= target ? 'completed' : 'active',
             createdAt: editingGoal?.createdAt ?? now,
             updatedAt: now,
         };
-        if (!(await saveGoal(goal))) return;
-        handleCloseForm();
+        if (await save(goal)) handleCloseForm();
     };
 
     const openNew = () => {
         setEditingGoal(null);
+        setNewId(crypto.randomUUID());
         setForm(makeEmptyForm());
         setShowForm(true);
     };
 
     const handleEdit = (g: Goal) => {
         setEditingGoal(g);
-        setForm({ name: g.name, targetAmount: String(g.targetAmount), deadline: g.deadline, categoryId: g.categoryId ?? '' });
+        setForm({ name: g.name, targetAmount: String(g.targetAmount), saved: g.currentAmount ? String(g.currentAmount) : '', deadline: g.deadline, categoryId: g.categoryId ?? '' });
         setShowForm(true);
     };
 
@@ -99,7 +114,8 @@ export function GoalsPage() {
     };
 
     const contribution = parseFloat(contributeAmount);
-    const handleContribute = async () => {
+    const handleContribute = async (e: React.FormEvent) => {
+        e.preventDefault();
         if (!contributeGoal || !(contribution > 0)) return;
         const newAmount = addMoney(contributeGoal.currentAmount, contribution);
         const updated: Goal = {
@@ -108,12 +124,11 @@ export function GoalsPage() {
             status: newAmount >= contributeGoal.targetAmount ? 'completed' : 'active',
             updatedAt: new Date().toISOString(),
         };
-        if (!(await saveGoal(updated))) return;
-        closeContribute();
+        if (await save(updated)) closeContribute();
     };
 
     const handleMarkComplete = async (g: Goal) => {
-        if (await saveGoal({ ...g, status: 'completed', currentAmount: Math.max(g.currentAmount, g.targetAmount), updatedAt: new Date().toISOString() })) {
+        if (await save({ ...g, status: 'completed', currentAmount: Math.max(g.currentAmount, g.targetAmount), updatedAt: new Date().toISOString() })) {
             handleCloseForm();
         }
     };
@@ -137,10 +152,10 @@ export function GoalsPage() {
             </div>
 
             {goals.length > 0 && (
-                <div className="grid grid-cols-3">
-                    <Stat dense label="Saved" value={<Money amount={totalSaved} tone="income" trimZero />} />
-                    <Stat dense label="Target" value={<Money amount={totalTarget} trimZero />} className="pl-3" />
-                    <Stat dense label="Reached" value={<span className="num">{completedCount}</span>} className="pl-3" />
+                <div className="flex flex-wrap gap-y-3">
+                    <Stat dense label="Saved" value={<Money amount={Math.round(totalSaved)} tone="income" trimZero />} />
+                    <Stat dense label="Target" value={<Money amount={Math.round(totalTarget)} trimZero />} />
+                    <Stat dense label="Reached" value={<span className="num">{completedCount}</span>} />
                 </div>
             )}
 
@@ -148,7 +163,7 @@ export function GoalsPage() {
                 <div className="border-t border-line">
                     <EmptyState
                         icon={<Trophy className="w-5 h-5" />}
-                        title={viewFilter === 'completed' ? 'No goals reached yet' : 'No savings goals yet'}
+                        title={viewFilter === 'completed' ? 'No goals reached yet' : goals.length > 0 ? 'Every goal is reached' : 'No savings goals yet'}
                         description={viewFilter === 'completed' ? 'Goals you finish land here.' : 'Set a target and a date; Pace works out what to put aside each month.'}
                         action={viewFilter !== 'completed' ? <Button variant="primary" onClick={openNew}><Plus className="w-4 h-4" /> New goal</Button> : undefined}
                     />
@@ -196,8 +211,8 @@ export function GoalsPage() {
                                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mt-2 mr-7 text-label">
                                     <span className={cn(attention ? 'text-accent-ink' : pace.status === 'reached' ? 'text-income-ink' : 'text-ink-faint')}>
                                         {STATUS_COPY[pace.status]}
-                                        {pace.status === 'overdue' && pace.daysLeft < 0 && ` by ${Math.abs(pace.daysLeft)}d`}
-                                        {(pace.status === 'on-track' || pace.status === 'behind') && ` · ${pace.daysLeft}d left`}
+                                        {pace.status === 'overdue' && pace.daysLeft < 0 && ` by ${days(-pace.daysLeft)}`}
+                                        {(pace.status === 'on-track' || pace.status === 'behind') && ` · ${pace.daysLeft === 0 ? 'due today' : `${days(pace.daysLeft)} left`}`}
                                     </span>
                                     {isActive && pace.perMonth > 0 && (
                                         <span className="text-ink-dim">
@@ -222,13 +237,13 @@ export function GoalsPage() {
                 onClose={closeContribute}
                 title="Add money"
                 footer={
-                    <Button variant="primary" className="w-full" onClick={handleContribute} disabled={!(contribution > 0)}>
+                    <Button type="submit" form="contribute-form" variant="primary" className="w-full" loading={saving} disabled={!(contribution > 0)}>
                         {contribution > 0 ? `Add ${fmt(contribution)}` : 'Add'}
                     </Button>
                 }
             >
                 {contributeGoal && (
-                    <div className="p-5 space-y-4">
+                    <form id="contribute-form" onSubmit={handleContribute} className="p-5 space-y-4">
                         <div className="border-l-2 border-line-strong pl-3">
                             <p className="text-ink text-body font-medium">{contributeGoal.name}</p>
                             <p className="text-ink-faint text-label mt-0.5">{fmt(contributeGoal.currentAmount)} of {fmt(contributeGoal.targetAmount)} saved</p>
@@ -240,9 +255,9 @@ export function GoalsPage() {
                                 ? `New total ${fmt(addMoney(contributeGoal.currentAmount, contribution))}${addMoney(contributeGoal.currentAmount, contribution) >= contributeGoal.targetAmount ? ', goal reached' : ''}`
                                 : undefined}
                         >
-                            <AmountField id="contribute-amount" min="0" value={contributeAmount} onChange={e => setContributeAmount(e.target.value)} placeholder="0" />
+                            <AmountField id="contribute-amount" value={contributeAmount} onChange={setContributeAmount} />
                         </Field>
-                    </div>
+                    </form>
                 )}
             </Sheet>
 
@@ -257,24 +272,27 @@ export function GoalsPage() {
                                 <Trash2 className="w-4 h-4 text-danger-ink" />
                             </Button>
                         )}
-                        <Button variant="primary" className="flex-1 sm:flex-none sm:ml-auto sm:min-w-40" onClick={handleSave} disabled={isSaveDisabled}>
+                        <Button variant="primary" className="flex-1 sm:flex-none sm:ml-auto sm:min-w-40" type="submit" form="goal-form" loading={saving} disabled={isSaveDisabled}>
                             {editingGoal ? 'Save changes' : 'Create goal'}
                         </Button>
                     </div>
                 }
             >
-                <div className="px-5 pt-4 pb-5 space-y-5">
+                <form id="goal-form" onSubmit={handleSave} className="px-5 pt-4 pb-5 space-y-5">
                     <Field label="Name" htmlFor="goal-name" required>
                         <Input id="goal-name" type="text" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Emergency fund, New laptop" />
                     </Field>
                     <div className="grid grid-cols-2 gap-3">
                         <Field label="Target" htmlFor="goal-amount" required>
-                            <AmountField id="goal-amount" min="0" value={form.targetAmount} onChange={e => setForm(f => ({ ...f, targetAmount: e.target.value }))} placeholder="0" />
+                            <AmountField id="goal-amount" value={form.targetAmount} onChange={targetAmount => setForm(f => ({ ...f, targetAmount }))} />
                         </Field>
-                        <Field label="By" htmlFor="goal-deadline" required>
-                            <DateField id="goal-deadline" value={form.deadline} min={format(today, 'yyyy-MM-dd')} onChange={e => setForm(f => ({ ...f, deadline: e.target.value }))} />
+                        <Field label="Saved so far" htmlFor="goal-saved">
+                            <AmountField id="goal-saved" value={form.saved} onChange={saved => setForm(f => ({ ...f, saved }))} />
                         </Field>
                     </div>
+                    <Field label="By" htmlFor="goal-deadline" required>
+                        <DateField id="goal-deadline" value={form.deadline} min={editingGoal ? undefined : format(today, 'yyyy-MM-dd')} onChange={e => setForm(f => ({ ...f, deadline: e.target.value }))} />
+                    </Field>
                     <Field label="Category" htmlFor="goal-category" hint="Optional, for your own reference.">
                         <Select id="goal-category" value={form.categoryId} onChange={e => setForm(f => ({ ...f, categoryId: e.target.value }))}>
                             <option value="">None</option>
@@ -286,7 +304,7 @@ export function GoalsPage() {
                             Mark as reached
                         </button>
                     )}
-                </div>
+                </form>
             </Sheet>
 
             <Sheet isOpen={!!deleteConfirm} onClose={() => setDeleteConfirm(null)} title="Delete goal?">
@@ -298,7 +316,7 @@ export function GoalsPage() {
                                 {fmt(deleteConfirm.currentAmount)} of {fmt(deleteConfirm.targetAmount)} · by {format(parseISO(deleteConfirm.deadline), 'd MMM yyyy')}
                             </p>
                         </div>
-                        <p className="text-ink-dim text-body">The goal and the progress recorded on it are removed. Your transactions aren't touched.</p>
+                        <p className="text-ink-dim text-body">The goal and the progress recorded on it are removed. Your entries aren't touched.</p>
                         <div className="flex gap-2">
                             <Button variant="secondary" className="flex-1" onClick={() => setDeleteConfirm(null)}>Keep it</Button>
                             <Button variant="danger" className="flex-1" onClick={async () => { if (await deleteGoal(deleteConfirm.id)) setDeleteConfirm(null); }}>Delete</Button>

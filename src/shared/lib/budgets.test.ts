@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveTransactionBudget } from '@/shared/lib/budgets';
+import { resolveTransactionBudget, swapCategory } from '@/shared/lib/budgets';
 import type { Budget, Transaction } from '@/shared/types';
 
 const food = 'cat-food';
@@ -61,5 +61,13 @@ describe('resolveTransactionBudget', () => {
         expect(resolveTransactionBudget(tx({ date: '2026-11-25' }), [nov], 25)).toBe('nov');
         expect(resolveTransactionBudget(tx({ date: '2026-12-25' }), [nov], 25)).toBeUndefined();
         expect(resolveTransactionBudget(tx({ date: '2026-11-24' }), [nov], 25)).toBeUndefined();
+    });
+});
+
+describe('swapCategory', () => {
+    it('replaces, drops, and never lists a category twice', () => {
+        expect(swapCategory([food, travel], food, 'x')).toEqual(['x', travel]);
+        expect(swapCategory([food, travel], food, travel)).toEqual([travel]);
+        expect(swapCategory([food, travel], food)).toEqual([travel]);
     });
 });

@@ -191,7 +191,7 @@ export function Sheet({ isOpen, onClose, title, heading, children, footer, maxWi
 
                 <div className={cn('flex items-center justify-between px-5 border-b border-line shrink-0 touch-none sm:touch-auto', shown.heading ? 'pt-1 sm:pt-2' : 'py-2.5 sm:py-4')} {...dragHandlers}>
                     {shown.heading ?? (
-                        <h2 id={titleId} className="text-ink font-semibold text-sm">
+                        <h2 id={titleId} className="text-ink font-semibold text-body">
                             {shown.title}
                         </h2>
                     )}

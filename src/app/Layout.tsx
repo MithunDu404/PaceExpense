@@ -62,6 +62,7 @@ function Wordmark() {
 const isTyping = (el: Element | null) => !!el?.closest('input, textarea, select, [contenteditable="true"]');
 
 export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
+    const [retrying, setRetrying] = useState(false);
     const [accountOpen, setAccountOpen] = useState(false);
     const [incomePinOpen, setIncomePinOpen] = useState(false);
     const [addOpen, setAddOpen] = useState(false);
@@ -73,7 +74,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
     const [lastPlansTab, setLastPlansTab] = useState<'budgets' | 'goals'>(currentPage === 'goals' ? 'goals' : 'budgets');
     const [trackedPage, setTrackedPage] = useState(currentPage);
     const { user, signOut } = useAuth();
-    const { isLoading, loadError, refreshData, settings, isIncomeLocked, lockIncomePin, amountsHidden, toggleAmountsHidden } = useApp();
+    const { isLoading, loadError, reloadError, refreshData, addToast, settings, isIncomeLocked, lockIncomePin, amountsHidden, toggleAmountsHidden } = useApp();
     const { preference, setPreference } = useTheme();
 
     // Remember which Plan tab was last open, adjusting state during render
@@ -105,6 +106,16 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
     const go = (id: Destination['id'] | 'categories' | 'settings') => {
         setCurrentPage(id === 'plans' ? lastPlansTab : id);
         setAccountOpen(false);
+    };
+
+    const retry = async () => {
+        setRetrying(true);
+        try { await refreshData(); } finally { setRetrying(false); }
+    };
+
+    const leave = async () => {
+        const problem = await signOut();
+        if (problem) addToast(problem, 'error');
     };
 
     const toggleIncomeLock = () => {
@@ -174,7 +185,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                         </span>
                     </div>
                     {FEATURES.auth && (
-                        <button onClick={() => void signOut()} className="w-full flex items-center gap-3 px-3 h-10 rounded-md text-body text-ink-dim hover:text-ink hover:bg-raised transition-colors">
+                        <button onClick={() => void leave()} className="w-full flex items-center gap-3 px-3 h-10 rounded-md text-body text-ink-dim hover:text-ink hover:bg-raised transition-colors">
                             <LogOut className="w-4 h-4" strokeWidth={1.5} /> Sign out
                         </button>
                     )}
@@ -215,13 +226,20 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                     </button>
                 </header>
 
+                {reloadError && (
+                    <div role="status" className="flex items-center justify-between gap-3 border-b border-line px-4 py-2 lg:px-8 text-label text-ink-dim">
+                        <span>Showing what was loaded earlier. {reloadError.message}</span>
+                        <Button size="sm" loading={retrying} onClick={() => void retry()}>Try again</Button>
+                    </div>
+                )}
+
                 <main className="flex-1 px-4 pt-5 pb-28 lg:px-8 lg:pt-10 lg:pb-12">
                     {loadError ? (
                         <EmptyState
                             icon={<AlertTriangle className="w-5 h-5" />}
                             title="Couldn't load your data"
-                            description={`${loadError.message} Nothing on this device was changed.`}
-                            action={<Button onClick={() => void refreshData()}>Try again</Button>}
+                            description={`${loadError.message} Nothing was changed.`}
+                            action={<Button loading={retrying} onClick={() => void retry()}>Try again</Button>}
                         />
                     ) : isLoading ? (
                         <PageSkeleton stats={currentPage === 'dashboard' ? 4 : 3} />
@@ -248,7 +266,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                 </SheetGuard>
             )}
 
-            <nav aria-label="Bottom" className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-canvas/95 backdrop-blur border-t border-line grid grid-cols-5 items-center pt-1.5 safe-bottom">
+            <nav aria-label="Bottom" className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-canvas/95 backdrop-blur border-t border-line grid grid-cols-5 items-center px-1 pt-1.5 safe-bottom">
                 {[primary[0], primary[1], null, primary[2], primary[3]].map(item => item ? (
                     <button
                         key={item.id}
@@ -299,7 +317,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                     </div>
                     {FEATURES.auth && (
                         <div className="border-t border-line pt-1">
-                            <button onClick={() => void signOut()} className="w-full flex items-center gap-3 px-3 h-11 rounded-md text-body text-ink-dim hover:bg-raised hover:text-ink transition-colors">
+                            <button onClick={() => void leave()} className="w-full flex items-center gap-3 px-3 h-11 rounded-md text-body text-ink-dim hover:bg-raised hover:text-ink transition-colors">
                                 <LogOut className="w-4 h-4" strokeWidth={1.5} /> Sign out
                             </button>
                         </div>

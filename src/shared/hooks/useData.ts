@@ -1,14 +1,19 @@
 import { useCallback, useMemo } from 'react';
 import { useApp } from '@/shared/context/AppContext';
 import type { Transaction } from '@/shared/types';
-import { localeForCurrency } from '@/shared/lib/currency';
+import { formatMoneyParts } from '@/shared/lib/currency';
 
-export function useFormatCurrency() {
-    const { settings } = useApp();
-    const locale = localeForCurrency(settings.currency);
+/** Amounts as plain text, masked like <Money> while amounts are hidden.
+ * `always` is for figures the user has to see: what they are typing, or a change to approve. */
+export function useFormatCurrency({ always = false }: { always?: boolean } = {}) {
+    const { settings, amountsHidden } = useApp();
+    const { currency, currencySymbol } = settings;
+    const masked = amountsHidden && !always;
     return useCallback((amount: number) => {
-        return `${settings.currencySymbol}${amount.toLocaleString(locale, { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 })}`;
-    }, [settings.currencySymbol, locale]);
+        if (masked) return '••••';
+        const { sign, whole, fraction } = formatMoneyParts(amount, currency, { trimZero: true });
+        return `${sign}${currencySymbol}${whole}${fraction}`;
+    }, [currency, currencySymbol, masked]);
 }
 
 export function useFilteredTransactions(filters: {
@@ -19,12 +24,17 @@ export function useFilteredTransactions(filters: {
     dateFrom?: string;
     dateTo?: string;
 }) {
-    const { transactions } = useApp();
+    const { transactions, categories } = useApp();
 
     return useMemo(() => {
-        const search = filters.search?.toLowerCase();
+        const names = new Map(categories.map(c => [c.id, c.name]));
+        const words = (filters.search ?? '').toLowerCase().split(/\s+/).filter(Boolean);
         return transactions.filter((t: Transaction) => {
-            if (search && !t.description.toLowerCase().includes(search) && !t.notes?.toLowerCase().includes(search)) return false;
+            if (words.length > 0) {
+                const text = [t.description, t.notes, names.get(t.categoryId), ...(t.tags ?? [])].join(' ').toLowerCase();
+                const amount = String(t.amount);
+                if (!words.every(w => text.includes(w) || amount.startsWith(w.replace(/,/g, '')))) return false;
+            }
             if (filters.type && filters.type !== 'all' && t.type !== filters.type) return false;
             if (filters.categoryId && filters.categoryId !== 'all' && t.categoryId !== filters.categoryId) return false;
             const day = t.date.slice(0, 10);
@@ -32,5 +42,5 @@ export function useFilteredTransactions(filters: {
             if (filters.dateTo && day > filters.dateTo) return false;
             return true;
         });
-    }, [transactions, filters.search, filters.type, filters.categoryId, filters.dateFrom, filters.dateTo]);
+    }, [transactions, categories, filters.search, filters.type, filters.categoryId, filters.dateFrom, filters.dateTo]);
 }

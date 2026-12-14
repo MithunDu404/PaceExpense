@@ -37,7 +37,7 @@ export interface Store {
     goals: Goal[];
     incomeHidden: boolean;
     addTransaction: (t: Transaction, options?: { quiet?: boolean }) => Promise<boolean>;
-    updateTransaction: (t: Transaction) => Promise<boolean>;
+    updateTransaction: (t: Transaction, options?: { quiet?: boolean }) => Promise<boolean>;
     deleteTransaction: (id: string) => Promise<boolean>;
     saveBudget: (b: Budget, options?: { quiet?: boolean }) => Promise<boolean>;
     deleteBudget: (id: string) => Promise<boolean>;
@@ -190,7 +190,7 @@ export async function apply(p: Proposal, store: Store): Promise<(() => Promise<b
                 ...(categoryId && { categoryId }),
                 ...(a.date !== null && { date: a.date }),
             };
-            return (await store.updateTransaction(next)) ? () => store.updateTransaction(prev) : null;
+            return (await store.updateTransaction(next, { quiet: true })) ? () => store.updateTransaction(prev, { quiet: true }) : null;
         }
         case 'delete_transaction': {
             const prev = store.transactions.find(x => x.id === p.targetId);
@@ -221,7 +221,7 @@ export async function apply(p: Proposal, store: Store): Promise<(() => Promise<b
             if (!(await store.deleteBudget(prev.id))) return null;
             return async () => {
                 if (!(await store.saveBudget(prev, { quiet: true }))) return false;
-                for (const t of assigned) if (!(await store.updateTransaction(t))) return false;
+                for (const t of assigned) if (!(await store.updateTransaction(t, { quiet: true }))) return false;
                 return true;
             };
         }

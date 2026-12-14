@@ -1,5 +1,6 @@
 import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
 import { roundMoney } from '@/shared/lib/money';
+import { swapCategory } from '@/shared/lib/budgets';
 import { clampStartDay } from '@/shared/lib/cycle';
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type DataLayer, type RestoreData } from '@/shared/data/types';
 import { localDb } from '@/shared/data/schema';
@@ -61,29 +62,40 @@ export async function getTransactions(userId: string): Promise<Transaction[]> {
     }));
 }
 
+const transactionRow = (userId: string, t: Transaction, createdAt: string) => ({
+    id: t.id,
+    userId,
+    amount: roundMoney(t.amount),
+    type: t.type,
+    categoryId: t.categoryId,
+    description: t.description,
+    date: t.date,
+    notes: t.notes ?? null,
+    tags: t.tags ?? null,
+    budgetId: t.budgetId ?? null,
+    currency: t.currency ?? null,
+    createdAt,
+});
+
 export async function saveTransaction(userId: string, transaction: Transaction): Promise<void> {
-    const existing = await localDb.transactions.get(transaction.id);
-    await localDb.transactions.put({
-        id: transaction.id,
-        userId,
-        amount: roundMoney(transaction.amount),
-        type: transaction.type,
-        categoryId: transaction.categoryId,
-        description: transaction.description,
-        date: transaction.date,
-        notes: transaction.notes ?? null,
-        tags: transaction.tags ?? null,
-        budgetId: transaction.budgetId ?? null,
-        currency: transaction.currency ?? null,
-        createdAt: existing?.createdAt ?? new Date().toISOString(),
+    await saveTransactions(userId, [transaction]);
+}
+
+export async function addTransactions(userId: string, transactions: Transaction[]): Promise<void> {
+    const now = Date.now();
+    await localDb.transactions.bulkPut(transactions.map((t, i) => transactionRow(userId, t, new Date(now + i).toISOString())));
+}
+
+export async function saveTransactions(userId: string, transactions: Transaction[]): Promise<void> {
+    await localDb.transaction('rw', localDb.transactions, async () => {
+        const existing = await localDb.transactions.bulkGet(transactions.map(t => t.id));
+        const now = new Date().toISOString();
+        await localDb.transactions.bulkPut(transactions.map((t, i) => transactionRow(userId, t, existing[i]?.createdAt ?? now)));
     });
 }
 
-export async function deleteTransaction(userId: string, id: string): Promise<void> {
-    const item = await localDb.transactions.get(id);
-    if (item && item.userId === userId) {
-        await localDb.transactions.delete(id);
-    }
+export async function deleteTransactions(userId: string, ids: string[]): Promise<void> {
+    await localDb.transactions.where('id').anyOf(ids).filter(t => t.userId === userId).delete();
 }
 
 // ─── Categories ───────────────────────────────────────────────────────────
@@ -112,25 +124,16 @@ export async function saveCategory(userId: string, category: Category): Promise<
     });
 }
 
-export async function deleteCategory(userId: string, id: string): Promise<void> {
-    await localDb.transaction('rw', [localDb.categories, localDb.goals, localDb.budgets], async () => {
+export async function deleteCategory(userId: string, id: string, moveTo?: string): Promise<void> {
+    await localDb.transaction('rw', [localDb.categories, localDb.goals, localDb.budgets, localDb.transactions], async () => {
         const cat = await localDb.categories.get(id);
-        if (cat && cat.userId === userId) {
-            await localDb.categories.delete(id);
-        }
+        if (cat && cat.userId === userId) await localDb.categories.delete(id);
+        if (moveTo) await localDb.transactions.where('categoryId').equals(id).modify({ categoryId: moveTo });
         await localDb.budgets.where('userId').equals(userId)
             .filter(b => b.categoryIds.includes(id))
-            .modify(b => { b.categoryIds = b.categoryIds.filter(c => c !== id); });
-        // Cascade: goals linked to this category have categoryId cleared to null
-        const goalsWithCat = await localDb.goals.where('categoryId').equals(id).toArray();
-        for (const goal of goalsWithCat) {
-            if (goal.userId === userId) {
-                await localDb.goals.update(goal.id, {
-                    categoryId: null,
-                    updatedAt: new Date().toISOString(),
-                });
-            }
-        }
+            .modify(b => { b.categoryIds = swapCategory(b.categoryIds, id, moveTo); });
+        await localDb.goals.where('categoryId').equals(id)
+            .modify({ categoryId: moveTo ?? null, updatedAt: new Date().toISOString() });
     });
 }
 
@@ -255,19 +258,7 @@ export async function deleteGoal(userId: string, id: string): Promise<void> {
     }
 }
 
-// ─── Data wipe ────────────────────────────────────────────────────────────
-export async function clearAllUserData(userId: string): Promise<void> {
-    await localDb.transaction('rw', [localDb.transactions, localDb.budgets, localDb.goals], async () => {
-        await localDb.transactions.where('userId').equals(userId).delete();
-        await localDb.budgets.where('userId').equals(userId).delete();
-        await localDb.goals.where('userId').equals(userId).delete();
-    });
-}
-
-export async function clearAllCategories(userId: string): Promise<void> {
-    await localDb.categories.where('userId').equals(userId).delete();
-}
-
+// ─── Restore ──────────────────────────────────────────────────────────────
 // One transaction, so a failed restore leaves the old data untouched. Stamps
 // createdAt so rows keep their order: budgets resolve in creation order, and
 // same-day transactions list newest first.
@@ -309,7 +300,9 @@ const _dataLayerCheck: DataLayer = {
     initializeUserData,
     getTransactions,
     saveTransaction,
-    deleteTransaction,
+    addTransactions,
+    saveTransactions,
+    deleteTransactions,
     getCategories,
     saveCategory,
     deleteCategory,
@@ -322,8 +315,6 @@ const _dataLayerCheck: DataLayer = {
     getSettings,
     saveSettings,
     saveCycleStart,
-    clearAllUserData,
-    clearAllCategories,
     restoreUserData,
     watchChanges,
     agentAccess,

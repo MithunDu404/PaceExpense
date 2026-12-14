@@ -24,12 +24,13 @@ import { checkEntry, matchDescriptions, pressKey, repeats, topCategories, usualA
 interface AddSheetProps {
     isOpen: boolean;
     onClose: () => void;
-    /** Switch to pasting a bank SMS or free text instead. */
     /** Hands off to Tell Pace: voice, typed or pasted text, or a photo. */
     onCapture: (start: CaptureStart) => void;
 }
 
 type Kind = Transaction['type'];
+
+const LONG_WORD = /\S{10}/;
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back'] as const;
 
@@ -47,6 +48,7 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
     const ai = useAiReady();
     const { categories, transactions, budgets, settings, addTransaction } = useApp();
     const fmt = useFormatCurrency();
+    const typedMoney = useFormatCurrency({ always: true });
 
     const [kind, setKind] = useState<Kind>('expense');
     const [amount, setAmount] = useState('');
@@ -55,6 +57,8 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
     const [description, setDescription] = useState('');
     const [date, setDate] = useState(today);
     const [saving, setSaving] = useState(false);
+    // One id per opening, so saving again after a lost reply can't add it twice.
+    const [entryId, setEntryId] = useState('');
 
     const [wasOpen, setWasOpen] = useState(isOpen);
     if (isOpen !== wasOpen) {
@@ -66,6 +70,7 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
             setPicked(false);
             setDescription('');
             setDate(today());
+            setEntryId(crypto.randomUUID());
         }
     }
 
@@ -105,9 +110,11 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
 
     const [whole, frac] = amount.split('.');
     const shownWhole = Number(whole || '0').toLocaleString(localeForCurrency(settings.currency));
+    const figures = shownWhole.length + (frac === undefined ? 0 : frac.length + 1);
 
     const switchKind = (next: Kind) => {
         setKind(next);
+        if (category?.type === 'both') return;
         setCategoryId('');
         setPicked(false);
     };
@@ -120,7 +127,8 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
     const describe = (text: string) => {
         setDescription(text);
         if (picked) return;
-        setCategoryId(categoryForDescription(transactions, kind, text) ?? '');
+        const guess = categoryForDescription(transactions, kind, text);
+        if (guess || !text.trim()) setCategoryId(guess ?? '');
     };
 
     const applyRepeat = (r: Repeat) => {
@@ -142,7 +150,7 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
         if (!canSave || !category) return;
         setSaving(true);
         const ok = await addTransaction({
-            id: crypto.randomUUID(),
+            id: entryId,
             type: kind,
             amount: roundMoney(value),
             categoryId: category.id,
@@ -193,7 +201,7 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
             }
             footer={
                 <Button variant="key" className="w-full h-12 text-body" disabled={!canSave} loading={saving} onClick={() => void save()}>
-                    {value > 0 ? `Save ${fmt(roundMoney(value))}` : 'Save'}
+                    {value > 0 ? `Save ${typedMoney(roundMoney(value))}` : 'Save'}
                     {category && value > 0 ? ` to ${category.name}` : ''}
                 </Button>
             }
@@ -204,7 +212,8 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
                         aria-live="polite"
                         aria-label="Amount"
                         className={cn(
-                            'min-w-0 truncate text-[clamp(2.25rem,11vw,3.25rem)] leading-none font-medium tracking-[-0.04em] num',
+                            'shrink-0 leading-none font-medium tracking-[-0.04em] num',
+                            figures <= 7 ? 'text-[clamp(2.25rem,11vw,3.25rem)]' : figures <= 10 ? 'text-[clamp(1.75rem,8.5vw,2.5rem)]' : 'text-[clamp(1.375rem,6.2vw,2rem)]',
                             !amount ? 'text-ink-faint' : kind === 'income' ? 'text-income-ink' : 'text-ink',
                         )}
                     >
@@ -216,7 +225,7 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
                     <p
                         aria-live="polite"
                         className={cn(
-                            'max-w-[50%] text-right text-micro leading-snug line-clamp-2',
+                            'min-w-0 text-right text-micro leading-snug line-clamp-3',
                             hint?.tone === 'warn' ? 'text-warn-ink font-medium' : hint?.tone === 'over' ? 'text-accent-ink font-medium' : 'text-ink-faint',
                         )}
                     >
@@ -281,7 +290,8 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
                                 aria-pressed={c.id === categoryId}
                                 onClick={() => pickCategory(c.id === categoryId ? '' : c.id)}
                                 className={cn(
-                                    'flex items-center gap-1.5 h-11 short:h-10 tiny:h-9 pl-2.5 pr-1.5 rounded-md border text-left text-label leading-tight transition-colors min-w-0 overflow-hidden',
+                                    'flex items-center gap-1.5 max-sm:gap-1 h-11 short:h-10 tiny:h-9 pl-2.5 max-sm:pl-2 pr-1 rounded-md border text-left leading-tight transition-colors min-w-0 overflow-hidden',
+                                    LONG_WORD.test(c.name) ? 'text-label max-sm:text-micro max-sm:tracking-tight' : 'text-label max-[359px]:text-micro',
                                     c.id === categoryId ? 'border-ink ring-1 ring-inset ring-ink text-ink font-medium' : 'border-line text-ink-dim hover:text-ink hover:bg-surface',
                                 )}
                             >
@@ -314,7 +324,13 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
                         aria-label="Description"
                         value={description}
                         onChange={e => describe(e.target.value)}
-                        placeholder="Note (optional)"
+                        onKeyDown={e => {
+                            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                            e.preventDefault();
+                            void save();
+                        }}
+                        enterKeyHint="done"
+                        placeholder="Note"
                     />
                     <DateField aria-label="Date" value={date} onChange={e => setDate(e.target.value || today())} className="w-[9.5rem]" />
                 </div>

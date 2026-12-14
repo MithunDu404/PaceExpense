@@ -35,38 +35,38 @@ test('adding an expense shows it in the list and the exact total', async ({ page
   await expect(page.getByRole('heading', { name: 'Spend', level: 1 })).toBeVisible();
 
   for (const [description, amount] of [['Coffee beans', '0.10'], ['Coffee filter', '0.20']]) {
-    await page.getByRole('button', { name: 'Add Transaction' }).click();
+    await page.getByRole('button', { name: 'Add entry' }).click();
     await page.getByLabel(/^Amount/).fill(amount);
     await page.getByLabel('Description').fill(description);
     await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
-    await page.getByRole('button', { name: 'Add Expense' }).click();
+    await page.getByRole('button', { name: 'Add expense' }).click();
     await expect(page.getByRole('table', { name: 'Transactions' }).getByText(description)).toBeVisible();
   }
 
-  await expect(page.getByText('2 records')).toBeVisible();
+  await expect(page.getByText('2 entries')).toBeVisible();
   await expect(page.getByText('₹0.30', { exact: true })).toHaveCount(2);
 });
 
 test('data survives a reload (IndexedDB persistence)', async ({ page }) => {
   await page.goto('/transactions');
-  await page.getByRole('button', { name: 'Add Transaction' }).click();
+  await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill('42');
   await page.getByLabel('Description').fill('Persisted lunch');
   await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
-  await page.getByRole('button', { name: 'Add Expense' }).click();
+  await page.getByRole('button', { name: 'Add expense' }).click();
   await expect(page.getByRole('table', { name: 'Transactions' }).getByText('Persisted lunch')).toBeVisible();
 
   await page.reload();
   await expect(page.getByRole('table', { name: 'Transactions' }).getByText('Persisted lunch')).toBeVisible();
 });
 
-test('the transaction form loads the row being edited and resets for a new one', async ({ page }) => {
+test('the entry form loads the row being edited and resets for a new one', async ({ page }) => {
   await page.goto('/transactions');
-  await page.getByRole('button', { name: 'Add Transaction' }).click();
+  await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill('12.5');
   await page.getByLabel('Description').fill('Edit me');
   await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
-  await page.getByRole('button', { name: 'Add Expense' }).click();
+  await page.getByRole('button', { name: 'Add expense' }).click();
   const table = page.getByRole('table', { name: 'Transactions' });
   await expect(table.getByText('Edit me')).toBeVisible();
 
@@ -74,10 +74,10 @@ test('the transaction form loads the row being edited and resets for a new one',
   await expect(page.getByLabel(/^Amount/)).toHaveValue('12.5');
   await expect(page.getByLabel('Description')).toHaveValue('Edit me');
   await page.getByLabel('Description').fill('Edited');
-  await page.getByRole('button', { name: 'Update' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(table.getByText('Edited', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Add Transaction' }).click();
+  await page.getByRole('button', { name: 'Add entry' }).click();
   await expect(page.getByLabel(/^Amount/)).toHaveValue('');
   await expect(page.getByLabel('Description')).toHaveValue('');
 });
@@ -96,13 +96,13 @@ test('the add sheet logs an amount-first entry and undo removes it', async ({ pa
   await expect(page.getByRole('region', { name: 'Recent' }).getByText('Keypad lunch')).toHaveCount(0);
 });
 
-test('deleting a transaction can be undone', async ({ page }) => {
+test('deleting an entry can be undone', async ({ page }) => {
   await page.goto('/transactions');
-  await page.getByRole('button', { name: 'Add Transaction' }).click();
+  await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill('9');
   await page.getByLabel('Description').fill('Undo me');
   await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
-  await page.getByRole('button', { name: 'Add Expense' }).click();
+  await page.getByRole('button', { name: 'Add expense' }).click();
   const table = page.getByRole('table', { name: 'Transactions' });
   await expect(table.getByText('Undo me')).toBeVisible();
 
@@ -122,11 +122,11 @@ test('one amount on Home sets up a monthly budget', async ({ page }) => {
 
 test('a category in Insights opens Spend filtered to it', async ({ page }) => {
   await page.goto('/transactions');
-  await page.getByRole('button', { name: 'Add Transaction' }).click();
+  await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill('75');
   await page.getByLabel('Description').fill('Insight lunch');
   await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
-  await page.getByRole('button', { name: 'Add Expense' }).click();
+  await page.getByRole('button', { name: 'Add expense' }).click();
   await page.getByRole('complementary', { name: 'Primary' }).getByRole('button', { name: 'Insights' }).click();
   await page.getByRole('region', { name: 'Where it went' }).getByRole('button', { name: /Food & Dining/ }).click();
   await expect(page).toHaveURL(/\/transactions\?category=.+&month=\d{4}-\d{2}/);
@@ -138,11 +138,11 @@ test('a category in Insights opens Spend filtered to it', async ({ page }) => {
 test('Spend sorts by amount and a chip puts it back', async ({ page }) => {
   await page.goto('/transactions');
   for (const [amount, description] of [['5', 'Small one'], ['500', 'Big one']]) {
-    await page.getByRole('button', { name: 'Add Transaction' }).click();
+    await page.getByRole('button', { name: 'Add entry' }).click();
     await page.getByLabel(/^Amount/).fill(amount);
     await page.getByLabel('Description').fill(description);
     await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
-    await page.getByRole('button', { name: 'Add Expense' }).click();
+    await page.getByRole('button', { name: 'Add expense' }).click();
   }
   await page.getByRole('button', { name: 'Filters' }).click();
   await page.getByLabel('Sort').selectOption('smallest');
@@ -184,15 +184,15 @@ test("first run sets a payday month and keeps this month's budget current", asyn
 
 test('a recent entry on Home opens its editor', async ({ page }) => {
   await page.goto('/transactions');
-  await page.getByRole('button', { name: 'Add Transaction' }).click();
+  await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill('42');
   await page.getByLabel('Description').fill('Home edit check');
   await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
-  await page.getByRole('button', { name: 'Add Expense' }).click();
+  await page.getByRole('button', { name: 'Add expense' }).click();
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Getting started' })).toHaveCount(0);
   await page.getByRole('region', { name: 'Recent' }).getByRole('button', { name: 'Edit Home edit check' }).click();
-  const editor = page.getByRole('dialog', { name: 'Edit Transaction' });
+  const editor = page.getByRole('dialog', { name: 'Edit entry' });
   await expect(editor).toBeVisible();
   await editor.getByRole('button', { name: 'Close' }).click();
   await expect(editor).toHaveCount(0);
@@ -200,11 +200,11 @@ test('a recent entry on Home opens its editor', async ({ page }) => {
 
 async function addEntry(page: import('@playwright/test').Page, amount: string, description: string) {
   await page.goto('/transactions');
-  await page.getByRole('button', { name: 'Add Transaction' }).click();
+  await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill(amount);
   await page.getByLabel('Description').fill(description);
   await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
-  await page.getByRole('button', { name: 'Add Expense' }).click();
+  await page.getByRole('button', { name: 'Add expense' }).click();
   await expect(page.getByRole('table', { name: 'Transactions' }).getByText(description)).toBeVisible();
 }
 
@@ -243,8 +243,8 @@ test('clearing all data keeps a copy that brings it back', async ({ page }) => {
   await addEntry(page, '60', 'Survives a clear');
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Clear data' }).click();
-  await page.getByRole('dialog', { name: 'Clear all data?' }).getByRole('button', { name: 'Clear data' }).click();
-  await page.getByText('All data cleared.').locator('..').getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('dialog', { name: 'Clear entries, budgets and goals?' }).getByRole('button', { name: 'Clear data' }).click();
+  await page.getByText('Entries, budgets and goals cleared.').locator('..').getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByText(/^Restored the copy from/)).toBeVisible();
   await page.goto('/transactions');
   await expect(page.getByRole('table', { name: 'Transactions' }).getByText('Survives a clear')).toBeVisible();
@@ -266,7 +266,7 @@ test.describe('on a phone', () => {
     await page.goto('/transactions');
     const table = page.getByRole('table', { name: 'Transactions' });
     await table.getByRole('row', { name: /^Phone tea, expense/ }).tap();
-    const editor = page.getByRole('dialog', { name: 'Edit Transaction' });
+    const editor = page.getByRole('dialog', { name: 'Edit entry' });
     await expect(page.getByLabel(/^Amount/)).not.toBeFocused();
     await editor.getByRole('button', { name: 'Delete Phone tea' }).tap();
     await expect(table.getByText('Phone tea')).toHaveCount(0);
@@ -281,6 +281,6 @@ test.describe('on a phone', () => {
     const paste = page.getByRole('dialog', { name: 'Tell Pace' });
     await paste.getByLabel('Message').fill('chai 40 yesterday');
     await paste.getByRole('button', { name: 'Read it' }).tap();
-    await expect(page.getByRole('dialog', { name: /^Review 1 transaction$/ })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: /^Review 1 entry$/ })).toBeVisible();
   });
 });

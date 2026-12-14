@@ -2,7 +2,7 @@ import { differenceInCalendarDays, parseISO } from 'date-fns';
 import type { Change, Commit } from '../../supabase/functions/pace-mcp/contract';
 import type { Budget, Category, Goal, Transaction } from '@/shared/types';
 import { fromBudget, fromCategory, fromGoal, fromTransaction, type fromSettings } from '@/shared/data/rows';
-import { budgetInterval, resolveTransactionBudget } from '@/shared/lib/budgets';
+import { budgetInterval, resolveTransactionBudget, swapCategory } from '@/shared/lib/budgets';
 import { guessCategoryIcon } from '@/shared/lib/categoryIcon';
 import { ordinal, periodLabel, periodShift, shiftPeriod } from '@/shared/lib/cycle';
 import { addMoney, roundMoney, toMinor } from '@/shared/lib/money';
@@ -380,13 +380,12 @@ export function deleteCategory(ctx: Ctx, a: { name: string; moveTo?: string; con
     const moved = target && used.length > 0 ? ` and moves its ${used.length} entries to ${target.name}` : '';
     if (!a.confirm) return confirmFirst(`This deletes the category ${c.name}${moved}.`);
     const summary = `Deleted category ${c.name}${target && used.length > 0 ? `, ${used.length} entries moved to ${target.name}` : ''}`;
-    const swap = (ids: string[]) => [...new Set(ids.flatMap(id => (id !== c.id ? [id] : target ? [target.id] : [])))];
     return {
         commit: {
             summary,
             changes: [
                 ...(target ? used.map(t => putEntry({ ...t, categoryId: target.id })) : []),
-                ...ctx.budgets.filter(b => b.categoryIds.includes(c.id)).map(b => putBudget({ ...b, categoryIds: swap(b.categoryIds) })),
+                ...ctx.budgets.filter(b => b.categoryIds.includes(c.id)).map(b => putBudget({ ...b, categoryIds: swapCategory(b.categoryIds, c.id, target?.id) })),
                 ...ctx.goals.filter(g => g.categoryId === c.id).map(g => putGoal({ ...g, categoryId: target?.id })),
                 drop('categories', c.id),
             ],

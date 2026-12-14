@@ -3,4 +3,4 @@ import { AuthProvider as ImplementationAuthProvider, useAuth as useImplementatio
 
 export const AuthProvider = ImplementationAuthProvider;
 export const useAuth = useImplementationAuth;
-export type { AppUser, AppSession, AuthContextType } from '@/shared/context/auth/types';
+export type { AppUser, AuthContextType } from '@/shared/context/auth/types';

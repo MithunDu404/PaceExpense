@@ -22,7 +22,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     currency: 'INR',
     currencySymbol: '₹',
     theme: 'dark',
-    monthlyIncomeGoal: 50000,
+    monthlyIncomeGoal: 0,
     incomePinEnabled: false,
     incomePinHash: null,
     cycleStartDay: 1,
@@ -68,10 +68,15 @@ export interface DataLayer {
     initializeUserData(userId: string): Promise<void>;
     getTransactions(userId: string): Promise<Transaction[]>;
     saveTransaction(userId: string, transaction: Transaction): Promise<void>;
-    deleteTransaction(userId: string, id: string): Promise<void>;
+    /** New entries in one go: all or none. The last one counts as the newest. */
+    addTransactions(userId: string, transactions: Transaction[]): Promise<void>;
+    /** Changes to existing entries in one go: all or none. */
+    saveTransactions(userId: string, transactions: Transaction[]): Promise<void>;
+    deleteTransactions(userId: string, ids: string[]): Promise<void>;
     getCategories(userId: string): Promise<Category[]>;
     saveCategory(userId: string, category: Category): Promise<void>;
-    deleteCategory(userId: string, id: string): Promise<void>;
+    /** Its entries, budgets and goals move to another category, or go on without one. */
+    deleteCategory(userId: string, id: string, moveTo?: string): Promise<void>;
     getBudgets(userId: string): Promise<Budget[]>;
     saveBudget(userId: string, budget: Budget): Promise<void>;
     deleteBudget(userId: string, id: string): Promise<void>;
@@ -82,8 +87,6 @@ export interface DataLayer {
     saveSettings(userId: string, settings: AppSettings): Promise<void>;
     /** A new month start day together with the monthly budgets it moves. */
     saveCycleStart(userId: string, settings: AppSettings, budgets: Budget[]): Promise<void>;
-    clearAllUserData(userId: string): Promise<void>;
-    clearAllCategories(userId: string): Promise<void>;
     /** Replaces everything the user has with this data, keeping its ids. All or nothing. */
     restoreUserData(userId: string, data: RestoreData): Promise<void>;
     /** Calls back when something outside this tab may have changed the data. Returns how to stop. */

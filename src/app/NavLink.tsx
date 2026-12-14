@@ -12,7 +12,7 @@ export function NavLink({ icon: Icon, label, active, onClick }: NavLinkProps) {
         <button
             onClick={onClick}
             aria-current={active ? 'page' : undefined}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors duration-150 group ${active
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-body font-medium transition-colors duration-150 group ${active
                 ? 'bg-raised text-ink'
                 : 'text-ink-dim hover:bg-raised hover:text-ink'
                 }`}

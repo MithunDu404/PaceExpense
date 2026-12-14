@@ -4,15 +4,15 @@ import { format, parseISO } from 'date-fns';
 import { useApp } from '@/shared/context/AppContext';
 import { useAuth } from '@/shared/context/AuthContext';
 import { useToday } from '@/shared/hooks/useToday';
-import { restoreUserData, saveBudget, saveCategory, saveGoal, saveSettings, saveTransaction } from '@/shared/data/db';
+import { restoreUserData } from '@/shared/data/db';
 import { DEFAULT_CATEGORIES } from '@/shared/data/types';
-import { clampStartDay, periodShift, shiftPeriod } from '@/shared/lib/cycle';
+import { FEATURES } from '@/shared/lib/mode';
 import {
     addSnapshot, getBackupHandle, listSnapshots, readSnapshot, setBackupHandle,
     type Snapshot, type SnapshotReason,
 } from '@/shared/data/backupStore';
 import {
-    backupDue, backupFileName, buildBackup, fingerprint, onlyInFile, validateBackup,
+    backupDue, backupFileName, buildBackup, fingerprint, mergeBackup, onlyInFile, validateBackup,
     type Backup, type BackupData, type BackupRecord,
 } from '@/shared/lib/backup';
 
@@ -88,41 +88,7 @@ function download(text: string, name: string) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Merges a backup into what's here: categories match by name, everything
- * else gets new ids, so importing never overwrites an entry. */
-async function mergeBackup(userId: string, backup: Backup, current: BackupData) {
-    const byName = new Map(current.categories.map(c => [c.name.trim().toLowerCase(), c.id]));
-    const ids = new Map<string, string>();
-    for (const cat of backup.categories) {
-        const key = cat.name.trim().toLowerCase();
-        const existing = byName.get(key);
-        if (existing) {
-            ids.set(cat.id, existing);
-            continue;
-        }
-        const id = crypto.randomUUID();
-        ids.set(cat.id, id);
-        byName.set(key, id);
-        await saveCategory(userId, { ...cat, id });
-    }
-    // The file's monthly budgets are keyed to its own month start.
-    const shift = periodShift(new Date(), clampStartDay(backup.settings.cycleStartDay ?? 1), clampStartDay(current.settings.cycleStartDay ?? 1));
-    const budgetIds = new Map<string, string>();
-    for (const b of backup.budgets) {
-        const id = crypto.randomUUID();
-        budgetIds.set(b.id, id);
-        const month = b.timelineType === 'monthly' ? shiftPeriod(b.month, shift) : b.month;
-        await saveBudget(userId, { ...b, id, month, categoryIds: b.categoryIds.map(c => ids.get(c) ?? c) });
-    }
-    for (const t of backup.transactions) {
-        await saveTransaction(userId, {
-            ...t, id: crypto.randomUUID(), categoryId: ids.get(t.categoryId) ?? t.categoryId, budgetId: t.budgetId && budgetIds.get(t.budgetId),
-        });
-    }
-    for (const g of backup.goals) {
-        await saveGoal(userId, { ...g, id: crypto.randomUUID(), categoryId: g.categoryId ? (ids.get(g.categoryId) ?? g.categoryId) : undefined });
-    }
-}
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const sameCategories = (categories: BackupData['categories']) => categories.length === DEFAULT_CATEGORIES.length
     && DEFAULT_CATEGORIES.every(d => categories.some(c => c.name === d.name && c.icon === d.icon && c.color === d.color && c.type === d.type));
@@ -132,7 +98,7 @@ const sameCategories = (categories: BackupData['categories']) => categories.leng
  * daily snapshot on the device, asks the browser not to evict storage, and
  * restores (replacing, with Undo) or merges a backup. */
 export function BackupProvider({ children }: { children: ReactNode }) {
-    const { transactions, categories, budgets, goals, settings, isLoading, loadError, refreshData, addToast } = useApp();
+    const { transactions, categories, budgets, goals, settings, isLoading, loadError, reloadError, refreshData, addToast } = useApp();
     const { user } = useAuth();
     const today = useToday();
 
@@ -146,8 +112,8 @@ export function BackupProvider({ children }: { children: ReactNode }) {
 
     const data = useMemo<BackupData>(() => ({ transactions, categories, budgets, goals, settings }), [transactions, categories, budgets, goals, settings]);
     const fp = useMemo(() => fingerprint(data), [data]);
-    // A failed read leaves an empty list behind, which must never be backed up.
-    const ready = !isLoading && !loadError && !!user;
+    // A failed read leaves old or empty lists behind, which must never be backed up.
+    const ready = !isLoading && !loadError && !reloadError && !!user;
     const entries = transactions.length + budgets.length + goals.length;
 
     const markBackedUp = useCallback((at: Date, print: string) => {
@@ -185,7 +151,7 @@ export function BackupProvider({ children }: { children: ReactNode }) {
                 setHandle(saved);
                 setPermission(await saved.queryPermission({ mode: 'readwrite' }));
             }
-            if (data.transactions.length > 0 && navigator.storage?.persist && !(await navigator.storage.persisted())) {
+            if (!FEATURES.cloudSync && data.transactions.length > 0 && navigator.storage?.persist && !(await navigator.storage.persisted())) {
                 await navigator.storage.persist();
             }
             await refreshStorage();
@@ -338,50 +304,28 @@ export function BackupProvider({ children }: { children: ReactNode }) {
         if (!user) return false;
         setBusy(true);
         let before: number | null = null;
-        let writing = false;
-        const undo = () => (before === null ? undefined : { label: 'Undo', run: () => void restoreSnapshotRef.current(before as number) });
         try {
             before = await snapshot(mode === 'replace' ? 'before-restore' : 'before-import', snapshotId);
-            writing = true;
+            const undo = before === null ? undefined : { label: 'Undo', run: () => void restoreSnapshotRef.current(before as number) };
+            const what = (b: Pick<BackupData, 'transactions' | 'budgets' | 'goals'>) =>
+                `${count(b.transactions.length, 'entry', 'entries')}, ${count(b.budgets.length, 'budget')}, ${count(b.goals.length, 'goal')}`;
             if (mode === 'replace') {
-                await restoreUserData(user.id, {
-                    transactions: backup.transactions,
-                    categories: backup.categories,
-                    budgets: backup.budgets,
-                    goals: backup.goals,
-                    settings: { ...settings, ...backup.settings },
-                });
+                await restoreUserData(user.id, { ...backup, settings: { ...settings, ...backup.settings } });
+                await refreshData();
+                const from = backup.exportDate ? ` from ${format(parseISO(backup.exportDate), 'd MMM yyyy')}` : '';
+                addToast(`Restored the ${source === 'copy' ? 'copy' : 'backup'}${from}: ${what(backup)}.`, 'success', undo);
             } else {
-                await mergeBackup(user.id, backup, data);
-                if (backup.settings.currency && backup.settings.currencySymbol) {
-                    await saveSettings(user.id, {
-                        ...settings,
-                        currency: backup.settings.currency,
-                        currencySymbol: backup.settings.currencySymbol,
-                        monthlyIncomeGoal: backup.settings.monthlyIncomeGoal ?? settings.monthlyIncomeGoal,
-                    });
-                }
+                const merged = mergeBackup(backup, { ...data, settings }, new Date());
+                await restoreUserData(user.id, merged.data);
+                await refreshData();
+                const nothing = merged.added.transactions.length + merged.added.budgets.length + merged.added.goals.length === 0;
+                if (nothing) addToast('Everything in that file was already here.', 'info');
+                else addToast(`Added ${what(merged.added)}.`, 'success', undo);
             }
-            await refreshData();
-            const from = backup.exportDate ? ` from ${format(parseISO(backup.exportDate), 'd MMM yyyy')}` : '';
-            const what = `${backup.transactions.length} entries, ${backup.budgets.length} budgets, ${backup.goals.length} goals`;
-            addToast(
-                mode === 'replace' ? `Restored the ${source === 'copy' ? 'copy' : 'backup'}${from}: ${what}.` : `Added ${what}.`,
-                'success',
-                undo(),
-            );
             return true;
         } catch (err) {
             await refreshData();
-            const partway = writing && mode === 'merge';
-            const what = mode === 'replace' ? 'Restore' : 'Import';
-            addToast(
-                partway
-                    ? `${what} stopped partway, so your data is incomplete or mixed. Undo puts back the copy taken first (also under Settings → Backups). ${message(err)}`
-                    : `${what} failed, nothing changed: ${message(err)}`,
-                'error',
-                partway ? undo() : undefined,
-            );
+            addToast(`${mode === 'replace' ? 'Restore' : 'Import'} failed, nothing changed: ${message(err)}`, 'error');
             return false;
         } finally {
             setBusy(false);

@@ -329,8 +329,16 @@ export type Database = {
           type: string
         }[]
       }
+      delete_category: {
+        Args: { p_id: string; p_move_to?: string }
+        Returns: undefined
+      }
       restore_user_data: {
         Args: { p_data: Json }
+        Returns: undefined
+      }
+      save_cycle_start: {
+        Args: { p_budgets: Json; p_settings: Json }
         Returns: undefined
       }
       undo_agent_change: {

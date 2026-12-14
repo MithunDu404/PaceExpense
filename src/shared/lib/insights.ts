@@ -149,6 +149,9 @@ export type Note =
     | { kind: 'budget-projection'; budgetName: string; over: number; already: boolean }
     | { kind: 'big-one'; description: string; amount: number; pct: number };
 
+/** An entry this big a part of its budget isn't expected again this month. */
+const ONE_OFF_SHARE = 0.3;
+
 /** At most three notes, each only when it clears a threshold worth a person's attention. */
 export function notes(transactions: Transaction[], budgets: Budget[], month: string, today: Date, startDay: number): Note[] {
     const out: Note[] = [];
@@ -166,11 +169,14 @@ export function notes(transactions: Transaction[], budgets: Budget[], month: str
         const daysInMonth = periodLength(month, startDay);
         const monthBudgets = budgets.filter(b => b.timelineType === 'monthly' && b.month === month);
         for (const b of monthBudgets) {
-            const spent = sumMoney(spendIn(transactions, month, startDay, cut).filter(t => resolveTransactionBudget(t, monthBudgets, startDay) === b.id).map(t => t.amount));
+            const amounts = spendIn(transactions, month, startDay, cut).filter(t => resolveTransactionBudget(t, monthBudgets, startDay) === b.id).map(t => t.amount);
+            const spent = sumMoney(amounts);
             if (spent > b.amount) {
                 out.push({ kind: 'budget-projection', budgetName: b.name, over: subtractMoney(spent, b.amount), already: true });
             } else if (cut >= 5) {
-                const projected = (spent / cut) * daysInMonth;
+                // Rent or a yearly premium happens once; only everyday spending repeats.
+                const once = sumMoney(amounts.filter(a => a >= b.amount * ONE_OFF_SHARE));
+                const projected = once + (subtractMoney(spent, once) / cut) * daysInMonth;
                 if (projected > b.amount * 1.05) {
                     out.push({ kind: 'budget-projection', budgetName: b.name, over: Math.round((projected - b.amount) / 100) * 100, already: false });
                 }

@@ -1,5 +1,7 @@
 import { differenceInCalendarDays, isValid, parseISO } from 'date-fns';
 import type { AppSettings, Budget, Category, Goal, Transaction } from '@/shared/types';
+import { CURRENCIES } from '@/shared/lib/currency';
+import { clampStartDay, periodShift, shiftPeriod } from '@/shared/lib/cycle';
 
 export interface BackupData {
     transactions: Transaction[];
@@ -40,6 +42,20 @@ const isBudget = (b: unknown) => isObject(b) && isText(b.id) && optional(b.name,
 const isGoal = (g: unknown) => isObject(g) && isText(g.id) && isText(g.name) && isAmount(g.targetAmount) && isAmount(g.currentAmount)
     && isDate(g.deadline) && optional(g.categoryId, isText);
 
+/** Only settings the app can show: a currency it knows, real numbers, a whole PIN. */
+function readSettings(s: Record<string, unknown>): Partial<AppSettings> {
+    const currency = CURRENCIES.find(c => c.code === s.currency);
+    return {
+        ...(currency && { currency: currency.code, currencySymbol: currency.symbol }),
+        ...(isAmount(s.monthlyIncomeGoal) && s.monthlyIncomeGoal >= 0 && { monthlyIncomeGoal: s.monthlyIncomeGoal }),
+        ...(isAmount(s.cycleStartDay) && { cycleStartDay: clampStartDay(s.cycleStartDay) }),
+        ...(typeof s.incomePinEnabled === 'boolean' && {
+            incomePinEnabled: s.incomePinEnabled && isText(s.incomePinHash),
+            incomePinHash: isText(s.incomePinHash) ? s.incomePinHash as string : null,
+        }),
+    };
+}
+
 /** Accepts every backup this app has written (v1 had no `app` field and
  * sometimes no goals) and rejects anything that would break a restore. */
 export function validateBackup(data: unknown): { ok: true; value: Backup } | { ok: false; reason: string } {
@@ -65,13 +81,52 @@ export function validateBackup(data: unknown): { ok: true; value: Backup } | { o
             app: 'pace',
             version: typeof data.version === 'string' ? data.version : '1',
             exportDate: isDate(data.exportDate) ? data.exportDate : '',
-            transactions: data.transactions as Transaction[],
+            transactions: (data.transactions as Transaction[]).map(t => ({ ...t, description: t.description ?? '' })),
             categories: data.categories as Category[],
-            budgets: data.budgets as Budget[],
+            budgets: (data.budgets as Budget[]).map(b => ({ ...b, name: b.name ?? '' })),
             goals: (data.goals ?? []) as Goal[],
-            settings: data.settings as Partial<AppSettings>,
+            settings: readSettings(data.settings),
         },
     };
+}
+
+/** A backup added to what's here. Categories match by name. An entry, budget or
+ * goal that is already here (the same id) stays as it is, so adding the same
+ * file twice changes nothing. Settings stay the user's own. */
+export function mergeBackup(backup: Backup, current: BackupData & { settings: AppSettings }, today: Date) {
+    const categories = [...current.categories];
+    const ids = new Map<string, string>();
+    for (const cat of backup.categories) {
+        const name = cat.name.trim().toLowerCase();
+        const here = categories.find(c => c.name.trim().toLowerCase() === name) ?? categories.find(c => c.id === cat.id);
+        if (!here) categories.push(cat);
+        ids.set(cat.id, (here ?? cat).id);
+    }
+    const category = (id: string) => ids.get(id) ?? id;
+    const missing = <T extends { id: string }>(theirs: T[], ours: T[]) => {
+        const known = new Set(ours.map(x => x.id));
+        return theirs.filter(x => !known.has(x.id));
+    };
+    // The file's monthly budgets are keyed to its own month start.
+    const shift = periodShift(today, clampStartDay(backup.settings.cycleStartDay ?? 1), current.settings.cycleStartDay);
+    const added = {
+        transactions: missing(backup.transactions, current.transactions)
+            .map(t => ({ ...t, categoryId: category(t.categoryId), currency: t.currency ?? backup.settings.currency })),
+        budgets: missing(backup.budgets, current.budgets).map(b => ({
+            ...b,
+            month: b.timelineType === 'monthly' ? shiftPeriod(b.month, shift) : b.month,
+            categoryIds: [...new Set(b.categoryIds.map(category))],
+        })),
+        goals: missing(backup.goals, current.goals).map(g => ({ ...g, categoryId: g.categoryId && category(g.categoryId) })),
+    };
+    const data = {
+        transactions: [...current.transactions, ...added.transactions].sort((a, b) => b.date.slice(0, 10).localeCompare(a.date.slice(0, 10))),
+        categories,
+        budgets: [...current.budgets, ...added.budgets],
+        goals: [...current.goals, ...added.goals],
+        settings: current.settings,
+    };
+    return { data, added };
 }
 
 /** How many entries, budgets and goals a chosen file has that the app doesn't:

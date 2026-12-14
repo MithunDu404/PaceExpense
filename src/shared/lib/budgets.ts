@@ -27,3 +27,8 @@ export function resolveTransactionBudget(transaction: Transaction, budgets: Budg
     }
     return undefined;
 }
+
+/** A budget's categories once one of them is gone: replaced by another, or dropped. */
+export function swapCategory(categoryIds: string[], from: string, to?: string): string[] {
+    return [...new Set(categoryIds.flatMap(id => (id !== from ? [id] : to ? [to] : [])))];
+}

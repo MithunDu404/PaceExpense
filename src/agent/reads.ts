@@ -88,7 +88,7 @@ export function overview(ctx: Ctx) {
         spent,
         spentToday: total(out.filter(t => t.date.slice(0, 10) === ctx.day)),
         spentByNowLastMonth: total(spending(sameDays)),
-        ...(ctx.incomeHidden ? { income: 'hidden by the user' } : { income, kept: subtractMoney(income, spent), monthlyIncomeGoal: ctx.settings.monthlyIncomeGoal }),
+        ...(ctx.incomeHidden ? { income: 'hidden by the user' } : { income, kept: subtractMoney(income, spent), monthlyIncomeGoal: ctx.settings.monthlyIncomeGoal || null }),
         topCategories: groupTotals(out, t => ctx.categoryName(t.categoryId)).sort((a, b) => b.total - a.total).slice(0, 6).map(g => ({ name: g.name, spent: g.total })),
         budgets,
         ...(budgets.length > 0 && { leftInBudgets: sumMoney(budgets.map(b => b.left)) }),
@@ -235,7 +235,7 @@ export function budgetsFor(ctx: Ctx, a: { month?: string }) {
         ...(rows.length > 0 && { totalLimit: sumMoney(rows.map(r => r.limit)), totalSpent: sumMoney(rows.map(r => r.spent)), totalLeft: sumMoney(rows.map(r => r.left)) }),
         spentOutsideBudgets: total(outside),
         typicalMonthlySpend: typical,
-        ...(!ctx.incomeHidden && { monthlyIncomeGoal: ctx.settings.monthlyIncomeGoal }),
+        ...(!ctx.incomeHidden && { monthlyIncomeGoal: ctx.settings.monthlyIncomeGoal || null }),
     };
 }
 

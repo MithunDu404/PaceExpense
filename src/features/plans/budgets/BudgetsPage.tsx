@@ -18,6 +18,7 @@ import { Money } from '@/shared/ui/Money';
 import { subtractMoney, sumMoney } from '@/shared/lib/money';
 import { budgetInterval, resolveTransactionBudget } from '@/shared/lib/budgets';
 import { dayOfPeriod, periodEnd, periodLabel, periodLength, periodOf, periodStart, shiftPeriod } from '@/shared/lib/cycle';
+import { useCarryOver } from '@/shared/hooks/useCarryOver';
 import { useToday } from '@/shared/hooks/useToday';
 import { cn } from '@/shared/lib/cn';
 import { PaceMeter } from '@/shared/ui/PaceMeter';
@@ -67,8 +68,11 @@ export function BudgetsPage() {
     const thisMonth = periodOf(today, startDay);
     const [editingBudget, setEditingBudget] = useState<Budget | null>(null);
     const [showForm, setShowForm] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [newId, setNewId] = useState('');
     const [deleteConfirm, setDeleteConfirm] = useState<Budget | null>(null);
     const [filterMonth, setFilterMonth] = useState(thisMonth);
+    const carryOver = useCarryOver(filterMonth);
     const [viewMode, setViewMode] = useState<'monthly' | 'all'>('monthly');
     const [form, setForm] = useState(() => makeEmptyForm(thisMonth));
     const suggestion = useMemo(
@@ -78,9 +82,16 @@ export function BudgetsPage() {
         [transactions, form.timelineType, form.categoryIds, form.selectedMonth, startDay],
     );
 
-    const allMonthOptions = Array.from({ length: 10 }, (_, i) => {
-        const key = shiftPeriod(thisMonth, i - 6);
-        return { val: key, label: periodLabel(key, startDay) };
+    const monthOptions = [...new Set([...Array.from({ length: 10 }, (_, i) => shiftPeriod(thisMonth, i - 6)), filterMonth, form.selectedMonth])].sort();
+
+    // Where a category counts twice, the budget made first gets the spending.
+    const covered = budgets.flatMap(b => {
+        if (b.id === editingBudget?.id) return [];
+        if (form.timelineType === 'custom' && !(form.startDate && form.endDate)) return [];
+        const mine = budgetInterval({ ...b, timelineType: form.timelineType, month: form.selectedMonth, startDate: form.startDate, endDate: form.endDate }, startDay);
+        const theirs = budgetInterval(b, startDay);
+        const shared = theirs.start <= mine.end && theirs.end >= mine.start ? form.categoryIds.filter(id => b.categoryIds.includes(id)) : [];
+        return shared.length > 0 ? [{ budget: b, names: shared.map(id => categories.find(c => c.id === id)?.name).filter(Boolean).join(', ') }] : [];
     });
 
     const expenseCategories = categories.filter(c => c.type === 'expense' || c.type === 'both');
@@ -113,28 +124,37 @@ export function BudgetsPage() {
     const totalRemaining = subtractMoney(totalBudget, totalSpent);
     const isCurrentMonth = viewMode === 'monthly' && filterMonth === thisMonth;
 
+    const datesBackwards = form.timelineType === 'custom' && !!form.startDate && !!form.endDate && form.endDate < form.startDate;
+    const isSaveDisabled = !form.name.trim() || !(parseFloat(form.amount) > 0) || datesBackwards ||
+        (form.timelineType === 'custom' && (!form.startDate || !form.endDate));
+
     const openNew = () => {
         setEditingBudget(null);
+        setNewId(crypto.randomUUID());
         setForm(makeEmptyForm(viewMode === 'monthly' ? filterMonth : thisMonth));
         setShowForm(true);
     };
 
-    const handleSave = async () => {
-        const amount = parseFloat(form.amount);
-        if (!form.name.trim() || !(amount > 0)) return;
-        if (form.timelineType === 'custom' && (!form.startDate || !form.endDate)) return;
+    const handleSave = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (isSaveDisabled || saving) return;
         const budget: Budget = {
-            id: editingBudget?.id || crypto.randomUUID(),
+            id: editingBudget?.id ?? newId,
             name: form.name.trim(),
             categoryIds: form.categoryIds,
-            amount,
+            amount: parseFloat(form.amount),
             month: form.timelineType === 'monthly' ? form.selectedMonth : form.startDate.slice(0, 7),
             timelineType: form.timelineType,
             startDate: form.timelineType === 'custom' ? form.startDate : undefined,
             endDate: form.timelineType === 'custom' ? form.endDate : undefined,
         };
-        if (!(await saveBudget(budget))) return;
+        setSaving(true);
+        const ok = await saveBudget(budget);
+        setSaving(false);
+        if (!ok) return;
         handleCloseForm();
+        // Show it where it landed, when that isn't the month on screen.
+        if (viewMode === 'monthly' && budget.timelineType === 'monthly') setFilterMonth(budget.month);
     };
 
     const handleEdit = (b: Budget) => {
@@ -165,9 +185,6 @@ export function BudgetsPage() {
         }));
     };
 
-    const isSaveDisabled = !form.name.trim() || !(parseFloat(form.amount) > 0) ||
-        (form.timelineType === 'custom' && (!form.startDate || !form.endDate));
-
     return (
         <div className="space-y-6">
             <h2 className="sr-only">Budgets</h2>
@@ -193,10 +210,10 @@ export function BudgetsPage() {
             <div key={filterMonth} className="space-y-6 animate-swap">
                 {visibleBudgets.length > 0 && (
                     <div>
-                        <div className="grid grid-cols-3">
-                            <Stat dense label="Budget" value={<Money amount={totalBudget} trimZero />} />
-                            <Stat dense label="Spent" value={<Money amount={totalSpent} trimZero />} className="pl-3" />
-                            <Stat dense label={totalRemaining < 0 ? 'Over' : 'Left'} value={<Money amount={Math.abs(totalRemaining)} trimZero />} tone={totalRemaining < 0 ? 'over' : 'neutral'} className="pl-3" />
+                        <div className="flex flex-wrap gap-y-3">
+                            <Stat dense label="Budget" value={<Money amount={Math.round(totalBudget)} trimZero />} />
+                            <Stat dense label="Spent" value={<Money amount={Math.round(totalSpent)} trimZero />} />
+                            <Stat dense label={totalRemaining < 0 ? 'Over' : 'Left'} value={<Money amount={Math.abs(Math.round(totalRemaining))} trimZero />} tone={totalRemaining < 0 ? 'over' : 'neutral'} />
                         </div>
                         {isCurrentMonth && (
                             <p className="mt-3 flex items-center gap-2 text-label text-ink-faint">
@@ -213,7 +230,16 @@ export function BudgetsPage() {
                             icon={<Target className="w-5 h-5" />}
                             title={viewMode === 'monthly' ? `No budgets for ${periodLabel(filterMonth, startDay, 'name')}` : 'No budgets yet'}
                             description="A budget groups categories under one limit, like Food or Getting around, and tracks the month against an even pace."
-                            action={<Button variant="primary" onClick={openNew}><Plus className="w-4 h-4" /> New budget</Button>}
+                            action={
+                                <div className="flex flex-wrap justify-center gap-2">
+                                    {viewMode === 'monthly' && carryOver.previous.length > 0 && (
+                                        <Button variant="primary" onClick={() => void carryOver.copy()} loading={carryOver.copying}>
+                                            Copy {carryOver.previous.length} from {carryOver.from}
+                                        </Button>
+                                    )}
+                                    <Button variant={viewMode === 'monthly' && carryOver.previous.length > 0 ? 'secondary' : 'primary'} onClick={openNew}><Plus className="w-4 h-4" /> New budget</Button>
+                                </div>
+                            }
                         />
                     </div>
                 ) : (
@@ -247,7 +273,7 @@ export function BudgetsPage() {
                                                 <span className="block text-body font-semibold text-ink truncate">{budget.name}</span>
                                                 <span className="block text-label text-ink-faint truncate mt-0.5">
                                                     {viewMode === 'all' || budget.timelineType === 'custom' ? `${budgetLabel(budget, startDay)} · ` : ''}
-                                                    {linked.length ? linked.join(', ') : 'Assigned by hand'}
+                                                    {linked.length ? linked.join(', ') : 'No categories: pick entries by hand'}
                                                 </span>
                                             </span>
                                             <span className={cn('text-right shrink-0', isOver ? 'text-accent-ink' : 'text-ink')}>
@@ -294,19 +320,19 @@ export function BudgetsPage() {
                                 <Trash2 className="w-4 h-4 text-danger-ink" />
                             </Button>
                         )}
-                        <Button variant="primary" onClick={handleSave} disabled={isSaveDisabled} className="flex-1 sm:flex-none sm:ml-auto sm:min-w-40">
+                        <Button type="submit" form="budget-form" variant="primary" loading={saving} disabled={isSaveDisabled} className="flex-1 sm:flex-none sm:ml-auto sm:min-w-40">
                             {editingBudget ? 'Save changes' : 'Create budget'}
                         </Button>
                     </div>
                 }
             >
-                <div className="px-5 pt-4 pb-5 space-y-5">
+                <form id="budget-form" onSubmit={handleSave} className="px-5 pt-4 pb-5 space-y-5">
                     <Field label="Name" htmlFor="budget-name" required>
                         <Input id="budget-name" type="text" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Food, Getting around, Trip to Goa" />
                     </Field>
 
                     <Field label="Limit" htmlFor="budget-amount" required>
-                        <AmountField id="budget-amount" min="0" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} placeholder="0" />
+                        <AmountField id="budget-amount" value={form.amount} onChange={amount => setForm(f => ({ ...f, amount }))} />
                         {suggestion && Number(form.amount) !== suggestion.typical && (
                             <p className="mt-2 text-label text-ink-faint">
                                 These categories took about <span className="text-ink-dim num">{fmt(suggestion.typical)}</span> a month
@@ -332,14 +358,14 @@ export function BudgetsPage() {
                             />
                             {form.timelineType === 'monthly' ? (
                                 <Select id="budget-timeline" value={form.selectedMonth} onChange={e => setForm(f => ({ ...f, selectedMonth: e.target.value }))}>
-                                    {allMonthOptions.map(o => <option key={o.val} value={o.val}>{o.label}</option>)}
+                                    {monthOptions.map(key => <option key={key} value={key}>{periodLabel(key, startDay)}</option>)}
                                 </Select>
                             ) : (
                                 <div className="grid grid-cols-2 gap-3">
                                     <Field label="Starts" htmlFor="budget-start">
                                         <DateField id="budget-start" value={form.startDate} onChange={e => setForm(f => ({ ...f, startDate: e.target.value }))} />
                                     </Field>
-                                    <Field label="Ends" htmlFor="budget-end">
+                                    <Field label="Ends" htmlFor="budget-end" error={datesBackwards ? 'This is before it starts.' : undefined}>
                                         <DateField id="budget-end" value={form.endDate} min={form.startDate} onChange={e => setForm(f => ({ ...f, endDate: e.target.value }))} />
                                     </Field>
                                 </div>
@@ -361,6 +387,11 @@ export function BudgetsPage() {
                         <p className="text-ink-faint text-label">
                             Spending in these categories counts here automatically. With none chosen, assign entries by hand.
                         </p>
+                        {covered.map(({ budget, names }) => (
+                            <p key={budget.id} className="text-label text-warn-ink" role="status">
+                                {names} already counts in {budget.name}. Spending goes to the budget made first.
+                            </p>
+                        ))}
                         <div className="flex flex-wrap gap-2 pt-1">
                             {expenseCategories.map(cat => {
                                 const selected = form.categoryIds.includes(cat.id);
@@ -384,7 +415,7 @@ export function BudgetsPage() {
                             })}
                         </div>
                     </fieldset>
-                </div>
+                </form>
             </Sheet>
 
             <Sheet isOpen={!!deleteConfirm} onClose={() => setDeleteConfirm(null)} title="Delete budget?">

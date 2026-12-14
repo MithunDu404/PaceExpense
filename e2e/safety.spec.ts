@@ -18,12 +18,12 @@ const names = async (page: Page) => (JSON.parse(await readFile(page)) as { trans
 
 async function addEntry(page: Page, amount: string, description: string) {
   await page.goto('/transactions');
-  await page.getByRole('button', { name: 'Add Transaction' }).click();
-  const form = page.getByRole('dialog', { name: 'New Transaction' });
+  await page.getByRole('button', { name: 'Add entry' }).click();
+  const form = page.getByRole('dialog', { name: 'New entry' });
   await form.getByLabel(/^Amount/).fill(amount);
   await form.getByLabel(/^Description/).fill(description);
   await form.getByLabel(/^Category/).selectOption({ label: 'Food & Dining' });
-  await form.getByRole('button', { name: 'Add Expense' }).click();
+  await form.getByRole('button', { name: 'Add expense' }).click();
   await expect(page.getByRole('table', { name: 'Transactions' }).getByText(description)).toBeVisible();
 }
 
@@ -88,8 +88,8 @@ test('a deleted default category stays deleted, and a reset brings it back', asy
 
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Reset workspace?' }).getByRole('button', { name: 'Reset' }).click();
-  const toast = page.getByText('Reset to the default categories.').locator('..');
+  await page.getByRole('dialog', { name: 'Reset everything?' }).getByRole('button', { name: 'Reset' }).click();
+  const toast = page.getByText('Back to the default categories.').locator('..');
   await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible();
   await page.goto('/categories');
   await expect(page.getByText('Travel', { exact: true }).first()).toBeVisible();
@@ -121,8 +121,8 @@ test('adding a backup keeps this month start and the budget links', async ({ pag
   await (await chooser).setFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(file) });
   const sheet = page.getByRole('dialog', { name: 'Restore this backup?' });
   await sheet.getByRole('radio', { name: 'Add to it' }).or(sheet.getByRole('button', { name: 'Add to it' })).click();
-  await sheet.getByRole('button', { name: 'Add 1 entries' }).click();
-  await expect(page.getByText(/^Added 1 entries/)).toBeVisible();
+  await sheet.getByRole('button', { name: 'Add 1 entry' }).click();
+  await expect(page.getByText(/^Added 1 entry/)).toBeVisible();
   const saved = await page.evaluate(() => new Promise<{ day: number; month: string; linked: boolean }>(resolve => {
     const open = indexedDB.open('pace_local_db');
     open.onsuccess = () => {
@@ -155,12 +155,12 @@ test('an entry the app cannot show breaks its page, not the app', async ({ page 
 
 test('an entry needs an amount above zero', async ({ page }) => {
   await page.goto('/transactions');
-  await page.getByRole('button', { name: 'Add Transaction' }).click();
-  const form = page.getByRole('dialog', { name: 'New Transaction' });
+  await page.getByRole('button', { name: 'Add entry' }).click();
+  const form = page.getByRole('dialog', { name: 'New entry' });
   await form.getByLabel(/^Amount/).fill('0');
   await form.getByLabel(/^Description/).fill('Nothing');
   await form.getByLabel(/^Category/).selectOption({ label: 'Food & Dining' });
-  await form.getByRole('button', { name: 'Add Expense' }).click();
+  await form.getByRole('button', { name: 'Add expense' }).click();
   await expect(form).toBeVisible();
-  await expect(page.getByText('0 records')).toBeVisible();
+  await expect(page.getByText('0 entries')).toBeVisible();
 });

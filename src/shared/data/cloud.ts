@@ -1,4 +1,5 @@
 import { supabase } from '@/shared/lib/supabase';
+import { isNetworkError, NO_CONNECTION } from '@/shared/lib/network';
 import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type AgentAccess, type DataLayer, type RestoreData } from '@/shared/data/types';
 import {
@@ -9,7 +10,7 @@ export { DEFAULT_CATEGORIES };
 
 export class DataError extends Error {
     constructor(operation: string, cause: { message: string }) {
-        super(`${operation} failed: ${cause.message}`);
+        super(isNetworkError(cause.message) ? NO_CONNECTION : `${operation} failed: ${cause.message}`);
         this.name = 'DataError';
     }
 }
@@ -58,39 +59,28 @@ export async function initializeUserData(userId: string): Promise<void> {
 // Only a first run (no settings row) or an empty category list is seeded, so a
 // default the user deleted or renamed stays that way.
 async function seedUserData(userId: string): Promise<void> {
-    const { data: existingSettings, error: settingsError } = await supabase
-        .from('settings')
-        .select('user_id')
-        .eq('user_id', userId)
-        .maybeSingle();
-    check('Checking existing settings', settingsError);
+    const [settings, categories] = await Promise.all([
+        supabase.from('settings').select('user_id').eq('user_id', userId).maybeSingle(),
+        supabase.from('categories').select('name').eq('user_id', userId),
+    ]);
+    check('Checking existing settings', settings.error);
+    check('Checking existing categories', categories.error);
 
-    const { data: existing, error: catError } = await supabase
-        .from('categories')
-        .select('name')
-        .eq('user_id', userId);
-    check('Checking existing categories', catError);
-
-    const existingNames = new Set((existing ?? []).map(c => c.name.trim().toLowerCase()));
-
-    const toInsert = DEFAULT_CATEGORIES
-        .filter(c => !existingNames.has(c.name.trim().toLowerCase()))
-        .map(c => ({
-            id: crypto.randomUUID(),
-            user_id: userId,
-            ...c,
-        }));
-
-    if (toInsert.length > 0 && (!existingSettings || existingNames.size === 0)) {
+    const taken = new Set((categories.data ?? []).map(c => c.name.trim().toLowerCase()));
+    if (!settings.data || taken.size === 0) {
+        const now = Date.now();
+        const toInsert = DEFAULT_CATEGORIES
+            .filter(c => !taken.has(c.name.trim().toLowerCase()))
+            // Spaced out so the list keeps this order.
+            .map((c, i) => ({ id: crypto.randomUUID(), user_id: userId, ...c, created_at: new Date(now + i * 10).toISOString() }));
         const { error } = await supabase.from('categories').insert(toInsert);
         check('Seeding default categories', error);
     }
 
-    if (!existingSettings) {
-        const { error } = await supabase.from('settings').insert({
-            user_id: userId,
-            ...fromSettings(DEFAULT_SETTINGS),
-        });
+    if (!settings.data) {
+        // Another device opening for the first time at the same moment may have won.
+        const { error } = await supabase.from('settings')
+            .upsert({ user_id: userId, ...fromSettings(DEFAULT_SETTINGS) }, { onConflict: 'user_id', ignoreDuplicates: true });
         check('Seeding default settings', error);
     }
 }
@@ -115,13 +105,26 @@ export async function saveTransaction(userId: string, transaction: Transaction):
     check('Saving transaction', error);
 }
 
-export async function deleteTransaction(userId: string, id: string): Promise<void> {
-    const { error } = await supabase
-        .from('transactions')
-        .delete()
-        .eq('id', id)
-        .eq('user_id', userId);
-    check('Deleting transaction', error);
+export async function addTransactions(userId: string, transactions: Transaction[]): Promise<void> {
+    const now = Date.now();
+    const { error } = await supabase.from('transactions')
+        .upsert(transactions.map((t, i) => ({ user_id: userId, ...fromTransaction(t), created_at: new Date(now + i).toISOString() })));
+    check('Saving entries', error);
+}
+
+export async function saveTransactions(userId: string, transactions: Transaction[]): Promise<void> {
+    const { error } = await supabase.from('transactions').upsert(transactions.map(t => ({ user_id: userId, ...fromTransaction(t) })));
+    check('Saving entries', error);
+}
+
+// The ids travel in the address, which has a length limit.
+const IDS_PER_REQUEST = 100;
+
+export async function deleteTransactions(userId: string, ids: string[]): Promise<void> {
+    for (let i = 0; i < ids.length; i += IDS_PER_REQUEST) {
+        const { error } = await supabase.from('transactions').delete().in('id', ids.slice(i, i + IDS_PER_REQUEST)).eq('user_id', userId);
+        check('Deleting entries', error);
+    }
 }
 
 // ─── Categories ───────────────────────────────────────────────────────────
@@ -143,16 +146,9 @@ export async function saveCategory(userId: string, category: Category): Promise<
     check('Saving category', error);
 }
 
-export async function deleteCategory(userId: string, id: string): Promise<void> {
-    const { error } = await supabase
-        .from('categories')
-        .delete()
-        .eq('id', id)
-        .eq('user_id', userId);
+export async function deleteCategory(_userId: string, id: string, moveTo?: string): Promise<void> {
+    const { error } = await supabase.rpc('delete_category', { p_id: id, p_move_to: moveTo });
     check('Deleting category', error);
-    for (const b of await getBudgets(userId)) {
-        if (b.categoryIds.includes(id)) await saveBudget(userId, { ...b, categoryIds: b.categoryIds.filter(c => c !== id) });
-    }
 }
 
 // ─── Budgets ──────────────────────────────────────────────────────────────
@@ -228,42 +224,39 @@ export async function deleteGoal(userId: string, id: string): Promise<void> {
     check('Deleting goal', error);
 }
 
-export async function saveCycleStart(userId: string, settings: AppSettings, budgets: Budget[]): Promise<void> {
-    await saveSettings(userId, settings);
-    for (const b of budgets) await saveBudget(userId, b);
+export async function saveCycleStart(_userId: string, settings: AppSettings, budgets: Budget[]): Promise<void> {
+    const { error } = await supabase.rpc('save_cycle_start', { p_settings: fromSettings(settings), p_budgets: budgets.map(fromBudget) });
+    check('Saving your month', error);
 }
 
-// ─── Data wipe ────────────────────────────────────────────────────────────
-export async function clearAllUserData(userId: string): Promise<void> {
-    const results = await Promise.all([
-        supabase.from('transactions').delete().eq('user_id', userId),
-        supabase.from('budgets').delete().eq('user_id', userId),
-        supabase.from('goals').delete().eq('user_id', userId),
-    ]);
-    for (const { error } of results) check('Clearing data', error);
-}
-
-export async function clearAllCategories(userId: string): Promise<void> {
-    const { error } = await supabase.from('categories').delete().eq('user_id', userId);
-    check('Clearing categories', error);
-}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Newest first, as the app lists them, so entries of one day keep their order.
 export async function restoreUserData(_userId: string, data: RestoreData): Promise<void> {
+    const empty = data.transactions.find(t => !(t.amount > 0));
+    if (empty) throw new Error(`"${empty.description}" on ${empty.date.slice(0, 10)} has no amount above zero, which an account can't hold.`);
     const base = Date.now() - 1000 * 60 * 60 * 24;
     const stamp = (i: number) => new Date(base + i).toISOString();
     const n = data.transactions.length;
+    // Ids in very old or hand-made files can be any text.
+    const fresh = new Map<string, string>();
+    const uuid = (id: string) => {
+        if (UUID.test(id)) return id;
+        if (!fresh.has(id)) fresh.set(id, crypto.randomUUID());
+        return fresh.get(id)!;
+    };
     const budgetIds = new Set(data.budgets.map(b => b.id));
     const categoryIds = new Set(data.categories.map(c => c.id));
     const { error } = await supabase.rpc('restore_user_data', {
         p_data: {
-            categories: data.categories.map((c, i) => ({ ...fromCategory(c), created_at: stamp(i) })),
-            budgets: data.budgets.map((b, i) => ({ ...fromBudget(b), created_at: stamp(i) })),
+            categories: data.categories.map((c, i) => ({ ...fromCategory(c), id: uuid(c.id), created_at: stamp(i) })),
+            budgets: data.budgets.map((b, i) => ({ ...fromBudget(b), id: uuid(b.id), category_ids: b.categoryIds.map(uuid), created_at: stamp(i) })),
             transactions: data.transactions.map((t, i) => ({
-                ...fromTransaction(t), budget_id: t.budgetId && budgetIds.has(t.budgetId) ? t.budgetId : null, created_at: stamp(n - i),
+                ...fromTransaction(t), id: uuid(t.id), category_id: uuid(t.categoryId),
+                budget_id: t.budgetId && budgetIds.has(t.budgetId) ? uuid(t.budgetId) : null, created_at: stamp(n - i),
             })),
             goals: data.goals.map((g, i) => ({
-                ...fromGoal(g), category_id: g.categoryId && categoryIds.has(g.categoryId) ? g.categoryId : null,
+                ...fromGoal(g), id: uuid(g.id), category_id: g.categoryId && categoryIds.has(g.categoryId) ? uuid(g.categoryId) : null,
                 created_at: g.createdAt || stamp(i), updated_at: g.updatedAt || stamp(i),
             })),
             settings: [fromSettings(data.settings)],
@@ -274,7 +267,7 @@ export async function restoreUserData(_userId: string, data: RestoreData): Promi
 
 // ─── Changes made elsewhere ───────────────────────────────────────────────
 /** Calls back when the voice agent changes something, and whenever the app
- * comes back into view, since another device may have changed things too. */
+ * comes back into view or online, since another device may have changed things too. */
 export function watchChanges(userId: string, onChange: () => void): () => void {
     const channel = supabase
         .channel(`agent-changes-${userId}`)
@@ -284,7 +277,9 @@ export function watchChanges(userId: string, onChange: () => void): () => void {
         if (document.visibilityState === 'visible') onChange();
     };
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onChange);
     return () => {
+        window.removeEventListener('online', onChange);
         document.removeEventListener('visibilitychange', onVisible);
         void supabase.removeChannel(channel);
     };
@@ -345,7 +340,9 @@ const _dataLayerCheck: DataLayer = {
     initializeUserData,
     getTransactions,
     saveTransaction,
-    deleteTransaction,
+    addTransactions,
+    saveTransactions,
+    deleteTransactions,
     getCategories,
     saveCategory,
     deleteCategory,
@@ -358,8 +355,6 @@ const _dataLayerCheck: DataLayer = {
     getSettings,
     saveSettings,
     saveCycleStart,
-    clearAllUserData,
-    clearAllCategories,
     restoreUserData,
     watchChanges,
     agentAccess,

@@ -2,7 +2,7 @@ import { useState, useMemo, type ReactNode } from 'react';
 import {
     useReactTable, getCoreRowModel, getSortedRowModel, getFilteredRowModel,
     getPaginationRowModel,
-    type ColumnDef, type SortingState,
+    type ColumnDef, type PaginationState, type SortingState, type Updater,
 } from '@tanstack/react-table';
 import {
     Plus, Search, SlidersHorizontal, Pencil, Trash2,
@@ -80,7 +80,7 @@ function dayHeading(day: string) {
     const d = parseISO(day);
     if (isToday(d)) return 'Today';
     if (isYesterday(d)) return 'Yesterday';
-    return format(d, 'EEE d MMM');
+    return format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM' : 'EEE d MMM yyyy');
 }
 
 function formatTxnDate(value: string) {
@@ -135,6 +135,7 @@ interface TransactionRowProps {
  * delete it. Pointer devices also get quick edit/delete buttons on hover. */
 function TransactionRow({ transaction: t, category: cat, onEdit, onDelete, code, isNew, showDate }: TransactionRowProps) {
     const isIncome = t.type === 'income';
+    const details = [showDate && formatTxnDate(t.date), t.notes, t.tags?.map(tag => `#${tag}`).join(' ')].filter(Boolean).join(' · ');
 
     return (
         <div
@@ -153,16 +154,14 @@ function TransactionRow({ transaction: t, category: cat, onEdit, onDelete, code,
             )}
         >
             <div role="cell" className="shrink-0">
-                <CategoryMark code={code} color={cat?.color} icon={cat?.icon} name={cat?.name} size="sm" />
+                <CategoryMark code={code} color={cat?.color} icon={cat?.icon} name={cat?.name ?? 'Uncategorised'} size="sm" />
             </div>
 
             <div role="cell" className="flex-1 min-w-0">
                 <p className="text-ink text-body font-medium truncate">{t.description}</p>
                 <p className="text-ink-faint text-label truncate">
-                    <span className="lg:hidden">{cat?.name ?? 'Uncategorised'}{showDate || t.notes ? ' · ' : ''}</span>
-                    {showDate && formatTxnDate(t.date)}
-                    {showDate && t.notes ? ' · ' : ''}
-                    {t.notes}
+                    <span className="lg:hidden">{cat?.name ?? 'Uncategorised'}{details && ' · '}</span>
+                    {details}
                 </p>
             </div>
 
@@ -198,18 +197,34 @@ export function TransactionsPage() {
     const [sortKey, setSortKey] = useState<SortKey>('newest');
     const sorting = SORTS[sortKey].state;
 
-    const [filters, setFilters] = useState<Filters>(() => ({
+    const fromUrl = (): Filters => ({
         ...EMPTY,
         categoryId: search.category ?? 'all',
         ...(search.month ? monthRange(search.month, startDay) : {}),
-    }));
+    });
+    const [filters, setFilters] = useState(fromUrl);
+    const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
+    const toFirstPage = () => setPagination(p => ({ ...p, pageIndex: 0 }));
     const [showFilters, setShowFilters] = useState(false);
     const [tidyOpen, setTidyOpen] = useState(false);
     const [customRange, setCustomRange] = useState(false);
     const period = customRange ? 'custom' : periodOfFilters(filters, startDay);
 
+    // A link followed while this page is already open.
+    const urlKey = `${search.category ?? ''}|${search.month ?? ''}`;
+    const [seenUrl, setSeenUrl] = useState(urlKey);
+    if (urlKey !== seenUrl) {
+        setSeenUrl(urlKey);
+        if (urlKey !== '|') {
+            setFilters(fromUrl());
+            setCustomRange(false);
+            toFirstPage();
+        }
+    }
+
     const patch = (next: Partial<Filters>) => {
         setFilters(f => ({ ...f, ...next }));
+        toFirstPage();
         // A filter changed here replaces the one the URL arrived with.
         if (search.category || search.month) void navigate({ to: '/transactions', search: {}, replace: true });
     };
@@ -240,6 +255,10 @@ export function TransactionsPage() {
         () => sumMoney(visibleTransactions.filter(t => t.type === 'expense').map(t => t.amount)),
         [visibleTransactions],
     );
+    const incomeShown = useMemo(
+        () => sumMoney(visibleTransactions.filter(t => t.type === 'income').map(t => t.amount)),
+        [visibleTransactions],
+    );
     const dayTotals = useMemo(() => {
         const days = new Map<string, number[]>();
         for (const t of visibleTransactions) {
@@ -261,15 +280,20 @@ export function TransactionsPage() {
         { id: 'amount', accessorKey: 'amount' },
     ], [categoryById]);
 
+    const lastPage = Math.max(0, Math.ceil(visibleTransactions.length / pagination.pageSize) - 1);
+    const shownPage = { ...pagination, pageIndex: Math.min(pagination.pageIndex, lastPage) };
+
     const table = useReactTable({
         data: visibleTransactions,
         columns,
-        state: { sorting },
+        state: { sorting, pagination: shownPage },
+        // Only a new filter or order goes back to page one, not an edit or a delete.
+        autoResetPageIndex: false,
+        onPaginationChange: (next: Updater<PaginationState>) => setPagination(typeof next === 'function' ? next(shownPage) : next),
         getCoreRowModel: getCoreRowModel(),
         getSortedRowModel: getSortedRowModel(),
         getFilteredRowModel: getFilteredRowModel(),
         getPaginationRowModel: getPaginationRowModel(),
-        initialState: { pagination: { pageSize: 20 } },
     });
 
     const activeCount = (filters.type !== 'all' ? 1 : 0) + (filters.categoryId !== 'all' ? 1 : 0) + (filters.dateFrom || filters.dateTo ? 1 : 0);
@@ -286,8 +310,9 @@ export function TransactionsPage() {
                 <div className="mr-auto">
                     <h1 className="text-title-lg font-semibold text-ink">Spend</h1>
                     <p className="text-ink-faint text-label mt-0.5">
-                        {visibleTransactions.length} {visibleTransactions.length === 1 ? 'entry' : 'records'}
+                        {visibleTransactions.length} {visibleTransactions.length === 1 ? 'entry' : 'entries'}
                         {spentShown > 0 && <> · <Money amount={spentShown} trimZero /> out</>}
+                        {incomeShown > 0 && <> · <Money amount={incomeShown} trimZero /> in</>}
                     </p>
                 </div>
                 {transactions.length > 0 && (
@@ -297,7 +322,7 @@ export function TransactionsPage() {
                 )}
                 <div className="hidden lg:block">
                     <Button variant="secondary" onClick={() => { setEditingTransaction(null); setShowModal(true); }}>
-                        <Plus className="w-4 h-4" /> Add Transaction
+                        <Plus className="w-4 h-4" /> Add entry
                     </Button>
                 </div>
             </div>
@@ -315,9 +340,9 @@ export function TransactionsPage() {
                         <Input
                             type="search"
                             aria-label="Search transactions"
-                            placeholder="Search descriptions and notes"
+                            placeholder="Search"
                             value={filters.search}
-                            onChange={e => setFilters(f => ({ ...f, search: e.target.value }))}
+                            onChange={e => { setFilters(f => ({ ...f, search: e.target.value })); toFirstPage(); }}
                             className="pl-9"
                         />
                     </div>
@@ -373,7 +398,7 @@ export function TransactionsPage() {
                         </div>
                         <div className="space-y-1.5">
                             <label htmlFor="spend-sort" className="block unit-label text-ink-faint">Order</label>
-                            <Select id="spend-sort" aria-label="Sort" value={sortKey} onChange={e => setSortKey(e.target.value as SortKey)}>
+                            <Select id="spend-sort" aria-label="Sort" value={sortKey} onChange={e => { setSortKey(e.target.value as SortKey); toFirstPage(); }}>
                                 {(Object.keys(SORTS) as SortKey[]).map(k => <option key={k} value={k}>{SORTS[k].label}</option>)}
                             </Select>
                         </div>
@@ -395,7 +420,7 @@ export function TransactionsPage() {
                 {(activeCount > 0 || sortKey !== 'newest') && (
                     <div className="flex flex-wrap items-center gap-2">
                         {sortKey !== 'newest' && (
-                            <RemovableChip label="Back to newest first" onRemove={() => setSortKey('newest')}>
+                            <RemovableChip label="Back to newest first" onRemove={() => { setSortKey('newest'); toFirstPage(); }}>
                                 {SORTS[sortKey].label}
                             </RemovableChip>
                         )}
@@ -430,8 +455,8 @@ export function TransactionsPage() {
                     {rows.length === 0 ? (
                         <EmptyState
                             icon={<Receipt className="w-5 h-5" />}
-                            title={hiddenIncomeCount > 0 ? 'Income entries are hidden' : hasFilters ? 'Nothing matches' : 'No transactions yet'}
-                            description={hiddenIncomeCount > 0 ? 'Unlock income to see them.' : hasFilters ? 'Try a wider period or clear a filter.' : 'Add one with the + key.'}
+                            title={hiddenIncomeCount > 0 ? 'Income entries are hidden' : hasFilters ? 'Nothing matches' : 'Nothing logged yet'}
+                            description={hiddenIncomeCount > 0 ? 'Unlock income to see them.' : hasFilters ? filters.search ? 'Search looks at names, notes, tags, categories and amounts.' : 'Try a wider period or clear a filter.' : 'Add one with the + key.'}
                             action={hasFilters ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button> : undefined}
                         />
                     ) : (

@@ -65,7 +65,7 @@ describe('notes', () => {
     });
     it('flags a category running well ahead and a budget heading over', () => {
         const list = notes(
-            [tx('2026-11-02', 1000), tx('2026-12-02', 2000), tx('2026-12-08', 1500, 'fun')],
+            [tx('2026-11-02', 1000), tx('2026-12-02', 1000), tx('2026-12-05', 1000), tx('2026-12-08', 1500, 'fun')],
             [budget('Food', 4000, ['food']), budget('Fun', 1000, ['fun'])],
             '2026-12', today, 1,
         );
@@ -74,6 +74,10 @@ describe('notes', () => {
             { kind: 'budget-projection', budgetName: 'Food', over: 2200, already: false },
             { kind: 'budget-projection', budgetName: 'Fun', over: 500, already: true },
         ]);
+    });
+    it('counts a big bill once instead of projecting it over the month', () => {
+        const list = notes([tx('2026-12-01', 3000), tx('2026-12-04', 200)], [budget('Food', 4000, ['food'])], '2026-12', today, 1);
+        expect(list.filter(n => n.kind === 'budget-projection')).toEqual([]);
     });
     it('points out one entry that dominates the month', () => {
         const list = notes([tx('2026-11-20', 100, 'rent', 'expense', 'Rent'), tx('2026-11-01', 22000, 'rent', 'expense', 'Rent'), tx('2026-11-02', 300), tx('2026-11-03', 300), tx('2026-11-04', 300)], [], '2026-11', today, 1);

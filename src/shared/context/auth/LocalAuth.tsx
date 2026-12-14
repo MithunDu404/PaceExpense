@@ -11,24 +11,21 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
     const [user] = useState<AppUser | null>(LOCAL_USER);
 
-    const signUp = async (): Promise<string | null> => null;
-    const signIn = async (): Promise<string | null> => null;
-    const sendPasswordReset = async (): Promise<string | null> => null;
-    const updatePassword = async (): Promise<string | null> => null;
-    const signOut = async () => {};
-
     return (
         <AuthContext.Provider
             value={{
                 user,
-                session: null,
                 isLoading: false,
+                isOffline: false,
+                retry: async () => {},
+                linkError: null,
                 isRecovery: false,
-                signUp,
-                signIn,
-                sendPasswordReset,
-                updatePassword,
-                signOut,
+                endRecovery: () => {},
+                signUp: async () => ({ status: 'signed-in' }),
+                signIn: async () => null,
+                sendPasswordReset: async () => null,
+                updatePassword: async () => null,
+                signOut: async () => null,
             }}
         >
             {children}

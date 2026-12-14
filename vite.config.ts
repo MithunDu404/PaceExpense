@@ -1,4 +1,4 @@
-import { defineConfig, type PluginOption } from 'vite'
+import { defineConfig, loadEnv, type PluginOption } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -7,9 +7,23 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+/** The account build is a blank page without these, so stop the build instead. */
+function checkSupabaseEnv(mode: string) {
+  const env = loadEnv(mode, __dirname, 'VITE_');
+  const url = env.VITE_SUPABASE_URL ?? '';
+  const key = env.VITE_SUPABASE_ANON_KEY ?? '';
+  if (!URL.canParse(url)) throw new Error('VITE_SUPABASE_URL is missing or is not a web address. Copy the Project URL from Supabase.');
+  if (!key) throw new Error('VITE_SUPABASE_ANON_KEY is missing. Copy the publishable key from Supabase.');
+  const role = key.split('.').length === 3 ? JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString()).role : undefined;
+  if (key.startsWith('sb_secret_') || role === 'service_role') {
+    throw new Error('VITE_SUPABASE_ANON_KEY holds a secret key, which every visitor could read. Use the publishable key, and replace the secret one in Supabase.');
+  }
+}
+
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const isOffline = mode === 'offline';
+  if (!isOffline && command === 'build') checkSupabaseEnv(mode);
 
   const manualChunks: Record<string, string[]> = isOffline
     ? {
@@ -26,58 +40,31 @@ export default defineConfig(({ mode }) => {
     tailwindcss(),
   ];
 
-  if (isOffline) {
-    plugins.push(
-      VitePWA({
-        registerType: 'prompt',
-        includeAssets: ['favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'maskable-512x512.png'],
-        manifest: {
-          name: 'Pace',
-          short_name: 'Pace',
-          description: 'Spending, budgets and goals, kept on your device.',
-          // Must match --color-canvas in src/styles/tokens.css (dark default),
-          // otherwise the splash screen flashes a lighter panel before paint.
-          theme_color: '#101214',
-          background_color: '#101214',
-          display: 'standalone',
-          orientation: 'portrait',
-          icons: [
-            {
-              src: 'pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-            },
-            {
-              src: 'pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-            },
-            {
-              src: 'maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
-        workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-        },
-      })
-    );
-  } else {
-    plugins.push({
-      name: 'virtual-pwa-stub',
-      resolveId(id) {
-        if (id === 'virtual:pwa-register/react') return '\0virtual:pwa-register/react';
+  plugins.push(
+    VitePWA({
+      registerType: 'prompt',
+      includeAssets: ['favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'maskable-512x512.png'],
+      manifest: {
+        name: 'Pace',
+        short_name: 'Pace',
+        description: isOffline ? 'Spending, budgets and goals, kept on your device.' : 'Spending, budgets and goals, in your own account.',
+        // Must match --color-canvas in src/styles/tokens.css (dark default),
+        // otherwise the splash screen flashes a lighter panel before paint.
+        theme_color: '#101214',
+        background_color: '#101214',
+        display: 'standalone',
+        orientation: 'portrait',
+        icons: [
+          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
       },
-      load(id) {
-        if (id === '\0virtual:pwa-register/react') {
-          return 'export function useRegisterSW() { return { needRefresh: [false, () => {}], offlineReady: [false, () => {}], updateServiceWorker: () => {} }; }';
-        }
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
       },
-    });
-  }
+    })
+  );
 
   return {
     resolve: {

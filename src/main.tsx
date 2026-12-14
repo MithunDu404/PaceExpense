@@ -9,6 +9,16 @@ import { migrateLegacyHashUrl } from '@/app/paths'
 
 migrateLegacyHashUrl()
 
+// A tab left open across a deploy asks for files that are gone: load the new
+// version once. A second failure in a row is a real problem and shows as one.
+window.addEventListener('vite:preloadError', event => {
+  const last = Number(sessionStorage.getItem('pace-reloaded-at'))
+  if (Date.now() - last < 60_000) return
+  event.preventDefault()
+  sessionStorage.setItem('pace-reloaded-at', String(Date.now()))
+  window.location.reload()
+})
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider>

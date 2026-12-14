@@ -46,7 +46,7 @@ test('Tell Pace reads free text into entries to review', async ({ page }) => {
   const tell = page.getByRole('dialog', { name: 'Tell Pace' });
   await tell.getByLabel('Message').fill('Paid Ramesh for the plumbing work, twelve hundred, and tipped him a hundred');
   await tell.getByRole('button', { name: 'Read it' }).click();
-  await expect(page.getByRole('dialog', { name: 'Review 2 transactions' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Review 2 entries' })).toBeVisible();
   expect(calls()).toBe(1);
 });
 
@@ -81,11 +81,11 @@ test('Ask Pace answers from an exact lookup the app runs', async ({ page }) => {
   });
   await page.goto('/transactions');
   for (const amount of ['40', '35.5']) {
-    await page.getByRole('button', { name: 'Add Transaction' }).click();
+    await page.getByRole('button', { name: 'Add entry' }).click();
     await page.getByLabel(/^Amount/).fill(amount);
     await page.getByLabel('Description').fill('Chai');
     await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
-    await page.getByRole('button', { name: 'Add Expense' }).click();
+    await page.getByRole('button', { name: 'Add expense' }).click();
   }
   await page.getByRole('button', { name: 'Ask Pace' }).click();
   const ask = page.getByRole('dialog', { name: 'Ask Pace' });
@@ -102,11 +102,11 @@ test('Tidy up renames bank entries, drops a copy, and undoes in one go', async (
   }));
   await page.goto('/transactions');
   for (let i = 0; i < 2; i++) {
-    await page.getByRole('button', { name: 'Add Transaction' }).click();
+    await page.getByRole('button', { name: 'Add entry' }).click();
     await page.getByLabel(/^Amount/).fill('412');
     await page.getByLabel('Description').fill(vague);
     await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
-    await page.getByRole('button', { name: 'Add Expense' }).click();
+    await page.getByRole('button', { name: 'Add expense' }).click();
   }
   const table = page.getByRole('table', { name: 'Transactions' });
   await expect(table.getByText(vague)).toHaveCount(2);
@@ -154,7 +154,7 @@ test('a photo of a bill is sent as an image and comes back to review', async ({ 
   const chooser = page.waitForEvent('filechooser');
   await tell.getByRole('button', { name: 'Photo' }).click();
   await (await chooser).setFiles({ name: 'bill.png', mimeType: 'image/png', buffer: await page.screenshot() });
-  await expect(page.getByRole('dialog', { name: 'Review 1 transaction' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Review 1 entry' })).toBeVisible();
   expect(image).toContain('data:image/jpeg;base64,');
 });
 
@@ -174,7 +174,7 @@ test('a bank statement goes to review without its account columns leaving the de
   const chooser = page.waitForEvent('filechooser');
   await tell.getByRole('button', { name: /^Statement/ }).click();
   await (await chooser).setFiles({ name: 'dec.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
-  await expect(page.getByRole('dialog', { name: 'Review 2 transactions' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Review 2 entries' })).toBeVisible();
   expect(sent.join('')).not.toContain('99887766');
   expect(sent.join('')).not.toContain('55443.21');
 });
@@ -190,12 +190,12 @@ test('a longer statement opens as short rows, adds what is ready, and undoes it'
   const chooser = page.waitForEvent('filechooser');
   await tell.getByRole('button', { name: /^Statement/ }).click();
   await (await chooser).setFiles({ name: 'card.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
-  const review = page.getByRole('dialog', { name: 'Review 5 transactions' });
+  const review = page.getByRole('dialog', { name: 'Review 5 entries' });
   await expect(review.getByText('1 entry still needs')).toBeVisible();
-  await review.getByRole('button', { name: 'Add 4 transactions' }).click();
-  const rest = page.getByRole('dialog', { name: 'Review 1 transaction' });
+  await review.getByRole('button', { name: 'Add 4 entries' }).click();
+  const rest = page.getByRole('dialog', { name: 'Review 1 entry' });
   await rest.getByLabel(/^Category/).selectOption({ label: 'Shopping' });
-  await rest.getByRole('button', { name: 'Add 1 transaction' }).click();
+  await rest.getByRole('button', { name: 'Add 1 entry' }).click();
   await page.getByRole('button', { name: 'Spend', exact: true }).click();
   const table = page.getByRole('table', { name: 'Transactions' });
   await expect(table.getByText('MYSTERY')).toBeVisible();
@@ -209,7 +209,7 @@ test('with the model unreachable, Tell Pace still offers what it read itself', a
   const tell = await openTell(page);
   await tell.getByLabel('Message').fill('lunch 250, auto 80 yesterday');
   await tell.getByRole('button', { name: 'Read it' }).click();
-  const review = page.getByRole('dialog', { name: 'Review 2 transactions' });
+  const review = page.getByRole('dialog', { name: 'Review 2 entries' });
   await expect(review.getByLabel(/^Description/).first()).toHaveValue('Lunch');
   await expect(review.getByLabel(/^Description/).last()).toHaveValue('Auto');
   await expect(page.getByText(/Showing what Pace read on its own/)).toBeVisible();
@@ -269,7 +269,7 @@ test.describe('voice', () => {
     await expect(tell.getByLabel('Message')).toHaveValue('lunch 250');
     await page.route('https://openrouter.ai/**', route => route.abort());
     await tell.getByRole('button', { name: 'Done' }).click();
-    await expect(page.getByRole('dialog', { name: 'Review 2 transactions' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Review 2 entries' })).toBeVisible();
     expect(url).toContain('model=nova-3');
     expect(url).toContain('language=en-IN');
   });

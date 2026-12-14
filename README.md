@@ -236,7 +236,9 @@ VITE_SUPABASE_URL=your_supabase_project_url
 VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
 ```
 
-You can find both values in the Supabase dashboard under **Project Settings → API**.
+You can find both values in the Supabase dashboard under **Project Settings → API**. `npm run build:cloud` stops if one is missing or if the key is a secret one.
+
+Optional: `VITE_SUPABASE_REGION` (faster voice agent) and `VITE_CLOUD_AI=1` (only if you also deploy `finance-chat` and `capture-parse`; without it the AI features use your own key from Settings).
 
 ### 4. Run the app locally
 
@@ -295,8 +297,8 @@ For password reset and auth redirects to work correctly, configure Supabase Auth
 
 ### Production
 
-- **Site URL:** `https://expense-tracker-seven-liart-65.vercel.app`
-- **Redirect URLs:** `https://expense-tracker-seven-liart-65.vercel.app/**`
+- **Site URL:** your Vercel address, for example `https://your-app.vercel.app`
+- **Redirect URLs:** the same address followed by `/**`
 
 If you use both local development and deployment, include both sets of URLs in the allow list.
 
@@ -334,7 +336,7 @@ Pace can be run by voice from Claude, or any agent that speaks MCP: ask what you
    npm run db:push
    npm run agent:deploy
    ```
-4. In Supabase, under Authentication → URL Configuration, set the Site URL to `http://localhost:5173` so the confirmation email leads back to the app. Run `npm run dev:cloud`, create your account and confirm the email. Then turn off new sign-ups in Supabase, under Authentication.
+4. In Supabase, under Authentication → URL Configuration, set the Site URL to your Vercel address so the confirmation email leads back to the app. Open the app there, create your account and confirm the email. Then turn off new sign-ups in Supabase, under Authentication.
 5. To bring entries from the offline app: use "Back up now" there, then Settings → Backups → "Restore from a file" here.
 6. In Settings → Voice agent, make a key and copy it.
 7. In Claude on the web, under Connectors, add a custom connector. Paste the server address from Settings, choose API key, send it as `x-api-key`, and paste the key. The connector then shows up in the phone app too.

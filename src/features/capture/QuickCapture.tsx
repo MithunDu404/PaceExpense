@@ -22,6 +22,8 @@ export type CaptureStart =
     | { mode: 'photo'; file: File }
     | { mode: 'statement'; file: File };
 
+const NO_DRAFTS: DraftTransaction[] = [];
+
 const toolClass = 'shrink-0 h-9 px-3 rounded-md border border-line text-label text-ink-dim whitespace-nowrap inline-flex items-center gap-1.5 hover:text-ink hover:bg-surface transition-colors disabled:opacity-50 disabled:pointer-events-none';
 
 /** "Tell Pace": say it, type it, paste an SMS, snap a bill, or drop a bank
@@ -119,7 +121,7 @@ export function QuickCapture({ start, onClose }: { start: CaptureStart | null; o
         });
         if (signal.aborted) return;
         const notes = [
-            skipped > 0 && `${skipped} rows without a date or amount were skipped.`,
+            skipped > 0 && `${skipped} ${skipped === 1 ? 'row' : 'rows'} without a date or amount ${skipped === 1 ? 'was' : 'were'} skipped.`,
             naming && `Some names are still the bank's: ${naming}`,
         ].filter(Boolean);
         if (notes.length > 0) addToast(notes.join(' '), 'info');
@@ -239,8 +241,14 @@ export function QuickCapture({ start, onClose }: { start: CaptureStart | null; o
 
             <CaptureReviewSheet
                 isOpen={reviewDrafts !== null}
-                onClose={() => setReviewDrafts(null)}
-                initialDrafts={reviewDrafts ?? []}
+                onClose={added => {
+                    const left = reviewDrafts;
+                    setReviewDrafts(null);
+                    if (!added && left?.length) {
+                        addToast('Closed the review.', 'info', { label: 'Open it again', run: () => setReviewDrafts(left) });
+                    }
+                }}
+                initialDrafts={reviewDrafts ?? NO_DRAFTS}
             />
         </>
     );

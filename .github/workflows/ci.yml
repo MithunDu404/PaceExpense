@@ -29,6 +29,9 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:cloud
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: placeholder
 
   functions:
     name: Edge functions and voice agent

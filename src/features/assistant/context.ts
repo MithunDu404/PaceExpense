@@ -101,7 +101,7 @@ export function buildContext(data: FinanceData, today: Date, refs: Refs) {
             cycleStartsOnDay: startDay,
         },
         incomeHidden,
-        ...(incomeHidden ? {} : { monthlyIncomeGoal: settings.monthlyIncomeGoal }),
+        ...(incomeHidden ? {} : { monthlyIncomeGoal: settings.monthlyIncomeGoal || null }),
         categories: categories.map(c => ({ id: c.id, name: c.name, type: c.type })),
         months,
         spendByCategory: { thisMonth: byCategory(month), lastMonth: byCategory(shiftPeriod(month, -1)) },

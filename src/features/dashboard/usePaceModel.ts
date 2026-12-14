@@ -57,7 +57,7 @@ export interface PaceModel {
 const usedShare = (e: EnvelopeRow) => (e.limit > 0 ? e.spent / e.limit : e.spent > 0 ? Number.MAX_VALUE : 0);
 
 export function usePaceModel(): PaceModel {
-    const { transactions, budgets, categories, settings } = useApp();
+    const { transactions, budgets, categories, settings, isIncomeLocked } = useApp();
     const today = useToday();
     const startDay = settings.cycleStartDay;
 
@@ -126,7 +126,8 @@ export function usePaceModel(): PaceModel {
             };
         }).sort((a, b) => usedShare(b) - usedShare(a));
 
-        const recent = [...transactions]
+        const recent = transactions
+            .filter(t => t.type === 'expense' || !isIncomeLocked)
             .sort((a, b) => b.date.localeCompare(a.date))
             .slice(0, 6)
             .map(t => {
@@ -163,5 +164,5 @@ export function usePaceModel(): PaceModel {
             envelopes,
             recent,
         };
-    }, [transactions, budgets, categories, today, startDay]);
+    }, [transactions, budgets, categories, today, startDay, isIncomeLocked]);
 }

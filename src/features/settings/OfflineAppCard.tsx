@@ -13,9 +13,9 @@ export function OfflineAppCard() {
         <Card className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
                 <div>
-                    <p className="text-ink font-medium text-sm">Pace Offline (PWA)</p>
+                    <p className="text-ink font-medium text-body">Pace on this device only</p>
                     <p className="text-ink-faint text-label mt-0.5">
-                        Prefer 100% private, local-only storage? Install Pace Offline to run entirely on your device with no login required.
+                        The same app without an account: your data never leaves this browser.
                     </p>
                 </div>
             </div>
@@ -27,7 +27,7 @@ export function OfflineAppCard() {
             >
                 <Button variant="secondary" className="w-full sm:w-auto">
                     <ExternalLink className="w-4 h-4" />
-                    Open Offline App
+                    Open it
                 </Button>
             </a>
         </Card>

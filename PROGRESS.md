@@ -131,6 +131,13 @@ Direction: the owner runs Pace by voice from their phone, so the cloud version i
 - Tests: 143 unit, 15 server tests on PGlite (`npm run agent:test`, also in CI), 44 e2e.
 - Not yet tried: a live Supabase project, Claude as the client, voice itself.
 
+## Done (full round before the first deploy, 2026-12-14)
+
+- Online version: no connection is no longer treated as signed out; sign-in is calmer and says what is wrong; expired email links are explained; change password and forgotten income PIN in Settings; works as an installed app; a deploy no longer breaks open tabs; the build stops on missing or secret Supabase values.
+- Saving: several rows save together or not at all (new migration `20261214130000_atomic_writes.sql`); retrying after a lost reply can't add an entry twice; a change is not lost to a reload already under way; adding the same backup twice adds nothing.
+- Screens: lakh-size figures wrap instead of being cut; Hide amounts covers every figure; search covers categories, tags and amounts; Plan can copy last month and warns about double-covered categories; goals can be corrected; deleting a category can move its entries; one big bill no longer inflates the projection; the made-up 50,000 income goal is gone.
+- Checked: unit, server (PGlite) and e2e tests, plus a browser run of the online build against a faked Supabase. Not against a real project yet.
+
 ## Next (voice agent)
 
 0. `finance-chat` and `capture-parse` still read Supabase's old `anon` and `service_role` keys, which go away in early 2027; move them to the new keys before using them. `pace-mcp` already uses the new secret key.

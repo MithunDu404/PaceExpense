@@ -47,6 +47,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
     useEffect(() => applyTheme(preference), [preference]);
 
+    // The browser's own bar, in the colour of --color-canvas (tokens.css).
+    useEffect(() => {
+        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolvedTheme === 'dark' ? '#101214' : '#f0ede7');
+    }, [resolvedTheme]);
+
     // The whole page cross-fades between themes in one view transition, instead of
     // every surface repainting on its own; reduced motion and older browsers switch instantly.
     const setPreference = useCallback((pref: ThemePreference) => {

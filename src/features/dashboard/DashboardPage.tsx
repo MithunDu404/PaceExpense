@@ -19,6 +19,7 @@ import { Button } from '@/shared/ui/Button';
 import { CategoryMark } from '@/shared/ui/CategoryMark';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { cn } from '@/shared/lib/cn';
+import { formatPercent } from '@/shared/lib/currency';
 import { useTween } from '@/shared/hooks/useTween';
 import { monthWrap } from '@/shared/lib/insights';
 import { QuickBudget } from '@/features/dashboard/QuickBudget';
@@ -37,9 +38,9 @@ function SectionHead({ title, action, onAction }: { title: string; action: strin
 
 function Readout({ label, children, tone }: { label: string; children: ReactNode; tone?: 'income' }) {
     return (
-        <div className="min-w-0 py-3.5 pl-3 border-l border-line first:border-l-0 first:pl-0">
+        <div className="flex-1 py-3.5 px-3 border-l border-line">
             <span className="unit-label block text-ink-faint mb-1.5">{label}</span>
-            <span className={cn('block truncate text-[clamp(0.8125rem,3.8vw,0.9375rem)] font-medium', tone === 'income' ? 'text-income-ink' : 'text-ink')}>{children}</span>
+            <span className={cn('block text-body font-medium', tone === 'income' ? 'text-income-ink' : 'text-ink')}>{children}</span>
         </div>
     );
 }
@@ -80,7 +81,10 @@ function ActionNudge({ attention, action, label, onAction, children }: {
                 size="sm"
                 loading={busy}
                 aria-label={label}
-                onClick={async () => { setBusy(true); await onAction(); setBusy(false); }}
+                onClick={async () => {
+                    setBusy(true);
+                    try { await onAction(); } finally { setBusy(false); }
+                }}
             >
                 {action}
             </Button>
@@ -138,7 +142,8 @@ function Hero({ model, onPlan }: { model: PaceModel; onPlan: () => void }) {
         );
     }
     const over = model.left < 0;
-    const ahead = (model.paceGap ?? 0) > 0;
+    const gap = Math.round(model.paceGap ?? 0);
+    const days = `${model.daysLeft} day${model.daysLeft === 1 ? '' : 's'}`;
     return (
         <>
             <p className="text-body text-ink-dim mt-5">{over ? 'Over plan by' : 'Left to spend'}</p>
@@ -147,16 +152,15 @@ function Hero({ model, onPlan }: { model: PaceModel; onPlan: () => void }) {
             </p>
             <p className="text-body text-ink-dim flex flex-wrap items-baseline gap-x-3.5 gap-y-1.5">
                 {over ? (
-                    <span>{model.daysLeft} days left in {model.monthLabel}</span>
+                    <span>{days} left in {model.monthLabel}</span>
                 ) : (
                     <span>
-                        <Money amount={Math.floor(model.perDay ?? 0)} trimZero className="text-ink font-semibold" /> a day for {model.daysLeft} days
+                        <Money amount={Math.floor(model.perDay ?? 0)} trimZero className="text-ink font-semibold" /> a day for {days}
                     </span>
                 )}
-                <span className={cn('inline-flex items-center gap-1.5', ahead ? 'text-accent-ink' : 'text-income-ink')}>
+                <span className={cn('inline-flex items-center gap-1.5', gap > 0 ? 'text-accent-ink' : 'text-income-ink')}>
                     <span className="h-1.5 w-1.5 rounded-[1px] bg-current" aria-hidden="true" />
-                    <Money amount={Math.abs(Math.round(model.paceGap ?? 0))} trimZero />
-                    {ahead ? ' ahead of pace' : ' under pace'}
+                    {gap === 0 ? 'On pace' : <><Money amount={Math.abs(gap)} trimZero /> {gap > 0 ? 'ahead of pace' : 'under pace'}</>}
                 </span>
             </p>
         </>
@@ -187,7 +191,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
     );
 
     const categoryName = (id: string | null) => (id && categories.find(c => c.id === id)?.name) || 'Uncategorised';
-    const recent = (isIncomeLocked ? model.recent.filter(t => t.type === 'expense') : model.recent).slice(0, 6);
+    const recent = model.recent;
     const hasIncome = transactions.some(t => t.type === 'income');
     const showWrap = wrap !== null && wrap.spent > 0;
     const showWeek = !showWrap && week !== null && week.spent > 0;
@@ -208,6 +212,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
 
     return (
         <div className="mx-auto max-w-[1120px] lg:px-4">
+            <h1 className="sr-only">Home</h1>
             <p className="unit-label text-ink-faint">{model.periodText} · Day {model.day}/{model.daysInMonth}</p>
 
             <div className="grid gap-12 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-16 lg:items-start">
@@ -231,7 +236,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
                                 <Nudge onClick={() => void navigate({ to: '/analytics', search: { month: lastMonth } })}>
                                     <span className="text-ink font-medium">{startDay === 1 ? periodLabel(lastMonth, 1, 'name') : 'Last cycle'} wrap:</span>{' '}
                                     <Money amount={wrap.spent} trimZero /> spent
-                                    {wrap.keptPct !== null && !isIncomeLocked && <>, {wrap.keptPct}% kept</>}
+                                    {wrap.keptPct !== null && !isIncomeLocked && <>, {formatPercent(wrap.keptPct)} kept</>}
                                 </Nudge>
                             )}
                             {showWeek && (
@@ -248,18 +253,25 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
                     {model.target !== null && <PaceDial model={model} />}
 
                     {!firstRun && (
-                    <div className="mt-8 grid grid-cols-4 border-y border-line">
+                    <div className="mt-8 overflow-hidden border-y border-line">
+                    {/* Shifted left so the rule before each line's first figure is cut off. */}
+                    <div className="flex flex-wrap -ml-[13px]">
+                        <div className="flex flex-[1_1_45%]">
                         <Readout label="In" tone="income"><Money amount={Math.round(model.income)} masked={isIncomeLocked} trimZero /></Readout>
                         <Readout label="Out"><Money amount={Math.round(model.spent)} trimZero /></Readout>
+                        </div>
+                        <div className="flex flex-[1_1_45%]">
                         <Readout label="Net"><Money amount={Math.round(model.net)} masked={isIncomeLocked} signed trimZero /></Readout>
                         <Readout label="Saved">
-                            {isIncomeLocked ? <Money amount={0} masked /> : <span className="num">{model.savingsRate === null ? '—' : `${model.savingsRate.toFixed(0)}%`}</span>}
+                            {isIncomeLocked ? <Money amount={0} masked /> : <span className="num">{model.savingsRate === null ? '—' : formatPercent(model.savingsRate)}</span>}
                         </Readout>
+                        </div>
+                    </div>
                     </div>
                     )}
                     {model.target !== null && model.outsideBudgets > 0 && (
                         <p className="mt-3 text-label text-ink-faint">
-                            <Money amount={model.outsideBudgets} trimZero /> of bills sit outside your budgets and don't count toward pace.
+                            <Money amount={model.outsideBudgets} trimZero /> of spending sits outside your budgets and doesn't count toward pace.
                         </p>
                     )}
                 </section>
@@ -276,17 +288,22 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
                         <section aria-label="Budgets">
                             <SectionHead title="Budgets" action="Plan" onAction={() => onNavigate('budgets')} />
                             {model.envelopes.map(env => (
-                                <div key={env.id} className="grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-x-3 py-3 border-b border-line">
+                                <button
+                                    key={env.id}
+                                    type="button"
+                                    onClick={() => onNavigate('budgets')}
+                                    className="w-full grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-x-3 py-3 border-b border-line text-left hover:bg-raised/60 transition-colors"
+                                >
                                     <CategoryMark code={env.code} color={env.color} icon={env.icon} name={env.markName} />
-                                    <div className="min-w-0">
-                                        <p className="text-body font-medium text-ink truncate">{env.name}</p>
-                                        <p className="text-label text-ink-faint mt-0.5">
+                                    <span className="min-w-0">
+                                        <span className="block text-body font-medium text-ink truncate">{env.name}</span>
+                                        <span className="block text-label text-ink-faint mt-0.5">
                                             <Money amount={env.spent} trimZero /> of <Money amount={env.limit} trimZero />
-                                        </p>
-                                    </div>
-                                    <p className={cn('text-body font-medium text-right', env.left < 0 ? 'text-accent-ink' : 'text-ink')}>
+                                        </span>
+                                    </span>
+                                    <span className={cn('text-body font-medium text-right', env.left < 0 ? 'text-accent-ink' : 'text-ink')}>
                                         {env.left < 0 ? <><Money amount={-env.left} trimZero /> over</> : <><Money amount={env.left} trimZero /> left</>}
-                                    </p>
+                                    </span>
                                     <span className="col-start-2 col-span-2 mt-2.5">
                                         <PaceMeter
                                             value={env.spent}
@@ -294,10 +311,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
                                             tick={model.day / model.daysInMonth}
                                             tone={env.left < 0 ? 'over' : 'ink'}
                                             label={`${env.name} budget`}
-                                            valueText={`${Math.round((env.spent / env.limit) * 100)}% used, ${Math.round((model.day / model.daysInMonth) * 100)}% of the month gone`}
+                                            valueText={`${env.limit > 0 ? Math.round((env.spent / env.limit) * 100) : 0}% used, ${Math.round((model.day / model.daysInMonth) * 100)}% of the month gone`}
                                         />
                                     </span>
-                                </div>
+                                </button>
                             ))}
                         </section>
                     )}

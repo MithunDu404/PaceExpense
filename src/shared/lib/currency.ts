@@ -56,3 +56,6 @@ export function formatMoneyParts(
     const sign = amount < 0 ? '−' : options.signed && amount > 0 ? '+' : '';
     return { sign, symbol, whole, fraction };
 }
+
+/** A whole percentage with a true minus, e.g. "−12%". */
+export const formatPercent = (n: number) => `${n < 0 ? '−' : ''}${Math.abs(Math.round(n))}%`;

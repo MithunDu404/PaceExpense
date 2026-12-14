@@ -5,7 +5,7 @@ import { useAuth } from '@/shared/context/AuthContext';
 import { useBackup } from '@/shared/context/BackupContext';
 import { useAiReady } from '@/shared/ai/aiConfig';
 import { suggestNames } from '@/shared/ai/names';
-import { deleteTransaction, saveTransaction } from '@/shared/data/db';
+import { deleteTransactions, saveTransactions } from '@/shared/data/db';
 import { duplicateGroups, mergeCopies, tidyCandidates } from '@/features/transactions/tidy';
 import { Sheet } from '@/shared/ui/Sheet';
 import { Button } from '@/shared/ui/Button';
@@ -90,9 +90,9 @@ export function TidySheet({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
         try {
             const before = await snapshot('before-tidy');
             const kept = new Map(merged.map(m => [m.keep.id, m.keep]));
-            for (const t of kept.values()) await saveTransaction(user.id, t);
-            for (const f of chosen) await saveTransaction(user.id, { ...(kept.get(f.id) ?? byId.get(f.id)!), description: f.name.trim(), categoryId: f.categoryId });
-            for (const t of extras) await deleteTransaction(user.id, t.id);
+            for (const f of chosen) kept.set(f.id, { ...(kept.get(f.id) ?? byId.get(f.id)!), description: f.name.trim(), categoryId: f.categoryId });
+            await saveTransactions(user.id, [...kept.values()]);
+            await deleteTransactions(user.id, extras.map(t => t.id));
             await refreshData();
             addToast(`Tidied ${total} ${total === 1 ? 'entry' : 'entries'}.`, 'success', before === null ? undefined : { label: 'Undo', run: () => void restoreSnapshot(before) });
             setDropped(new Set());

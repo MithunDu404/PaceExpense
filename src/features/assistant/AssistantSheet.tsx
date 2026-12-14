@@ -98,7 +98,7 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
     const queryClient = useQueryClient();
     const { user } = useAuth();
     const app = useApp();
-    const fmt = useFormatCurrency();
+    const fmt = useFormatCurrency({ always: true });
     const ai = useAiReady();
     const refs = useRef(new Refs());
     const voice = useVoice({ onInterrupted: heard => setDraft(prev => [prev.trim(), heard].filter(Boolean).join(' ')) });

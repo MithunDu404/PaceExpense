@@ -5,6 +5,7 @@ import { useApp } from '@/shared/context/AppContext';
 import { useBackup, type RestoreMode } from '@/shared/context/BackupContext';
 import { useToday } from '@/shared/hooks/useToday';
 import { validateBackup, type Backup } from '@/shared/lib/backup';
+import { FEATURES } from '@/shared/lib/mode';
 import type { Snapshot, SnapshotReason } from '@/shared/data/backupStore';
 import { Button } from '@/shared/ui/Button';
 import { Segmented } from '@/shared/ui/Segmented';
@@ -103,12 +104,16 @@ export function BackupSection() {
                 <Readout label="Last backup" attention={backup.due}>
                     {last ? when(last.at, today) : 'Never'}
                 </Readout>
-                <Readout label="Storage" attention={persisted === false} note={usage === null ? undefined : `${bytes(usage)} used`}>
-                    {persisted === null ? 'Unknown' : persisted ? 'Kept' : 'May be cleared'}
-                </Readout>
+                {FEATURES.cloudSync ? (
+                    <Readout label="In your account"><span className="num">{count(transactions.length, 'entry', 'entries')}</span></Readout>
+                ) : (
+                    <Readout label="Storage" attention={persisted === false} note={usage === null ? undefined : `${bytes(usage)} used`}>
+                        {persisted === null ? 'Unknown' : persisted ? 'Kept' : 'May be cleared'}
+                    </Readout>
+                )}
             </div>
 
-            {persisted === false && (
+            {!FEATURES.cloudSync && persisted === false && (
                 <p className="mt-3 text-label text-ink-faint">
                     The browser may clear Pace's data when space runs low.{' '}
                     <button type="button" onClick={() => void backup.askPersist()} className="text-ink underline underline-offset-4 decoration-line-strong hover:decoration-ink">
@@ -215,11 +220,11 @@ export function BackupSection() {
                         <p className="text-body text-ink-dim">
                             {mode === 'replace'
                                 ? 'Everything here becomes exactly what the file holds, settings included. Use this to get your data back.'
-                                : 'The file’s entries, budgets and goals are added next to yours; categories with the same name are shared. Importing the same file twice doubles it.'}
+                                : 'The file’s entries, budgets and goals are added next to yours; categories with the same name are shared, and your settings stay. Anything already here is skipped.'}
                         </p>
                         <p className="text-label text-ink-faint">A copy of what’s here now is kept first, so you can undo it.</p>
                         <Button variant="primary" className="w-full" onClick={() => void confirmRestore()} loading={backup.busy}>
-                            {mode === 'replace' ? 'Replace with this backup' : `Add ${pending.transactions.length} entries`}
+                            {mode === 'replace' ? 'Replace with this backup' : `Add ${count(pending.transactions.length, 'entry', 'entries')}`}
                         </Button>
                     </div>
                 )}

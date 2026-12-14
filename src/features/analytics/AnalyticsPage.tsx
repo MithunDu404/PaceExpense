@@ -3,9 +3,9 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { MessageCircleQuestion } from 'lucide-react';
 import { useApp } from '@/shared/context/AppContext';
 import { useToday } from '@/shared/hooks/useToday';
-import { periodLabel, periodOf } from '@/shared/lib/cycle';
+import { periodLabel, periodOf, shiftPeriod } from '@/shared/lib/cycle';
 import { useCategoryCodes } from '@/shared/hooks/useCategoryCodes';
-import { localeForCurrency } from '@/shared/lib/currency';
+import { formatPercent, localeForCurrency } from '@/shared/lib/currency';
 import { subtractMoney } from '@/shared/lib/money';
 import { cn } from '@/shared/lib/cn';
 import { Money } from '@/shared/ui/Money';
@@ -52,6 +52,8 @@ export function AnalyticsPage() {
     const monthName = (key: string, form: 'name' | 'short' = 'name') => periodLabel(key, startDay, form);
     const month = search.month && search.month <= thisMonth ? search.month : thisMonth;
     const isCurrent = month === thisMonth;
+    // The six bars end this month, or at an older month being looked at.
+    const barsEnd = month > shiftPeriod(thisMonth, -6) ? thisMonth : month;
     const ask = useAskPace();
 
     const setMonth = (next: string) => void navigate({ to: '/analytics', search: { month: next === thisMonth ? undefined : next } });
@@ -59,7 +61,7 @@ export function AnalyticsPage() {
     const categoryById = useMemo(() => new Map(categories.map(c => [c.id, c])), [categories]);
     const ranks = useMemo(() => categoryRanks(transactions, month, today, startDay), [transactions, month, today, startDay]);
     const comparison = useMemo(() => monthComparison(transactions, month, today, startDay), [transactions, month, today, startDay]);
-    const bars = useMemo(() => monthBars(transactions, thisMonth, startDay), [transactions, thisMonth, startDay]);
+    const bars = useMemo(() => monthBars(transactions, barsEnd, startDay), [transactions, barsEnd, startDay]);
     const wrap = useMemo(() => monthWrap(transactions, budgets, month, startDay), [transactions, budgets, month, startDay]);
     const week = useMemo(() => weekCheckIn(transactions, today), [transactions, today]);
     const worth = useMemo(() => notes(transactions, budgets, month, today, startDay), [transactions, budgets, month, today, startDay]);
@@ -114,7 +116,7 @@ export function AnalyticsPage() {
                             <p className="unit-label text-ink-faint">{monthName(month)} wrap</p>
                             <p className="text-display font-medium mt-1"><Money amount={wrap.spent} variant="hero" trimZero /></p>
                             <p className="text-body text-ink-dim mt-1">
-                                spent{wrap.keptPct !== null && !isIncomeLocked && !amountsHidden && <>, {wrap.keptPct}% of income kept</>}.
+                                spent{wrap.keptPct !== null && !isIncomeLocked && !amountsHidden && (wrap.keptPct < 0 ? ', more than came in' : `, ${wrap.keptPct}% of income kept`)}.
                                 {wrap.budgeted !== null && (
                                     <> Budgets: <Money amount={wrap.withinBudgets} trimZero /> of <Money amount={wrap.budgeted} trimZero />{wrap.withinBudgets > wrap.budgeted ? ', over plan.' : ', within plan.'}</>
                                 )}
@@ -124,10 +126,10 @@ export function AnalyticsPage() {
                     )}
 
                     <div>
-                        <div className="grid grid-cols-3">
+                        <div className="flex flex-wrap gap-y-3">
                             <Stat dense label="In" tone="income" value={<Money amount={wrap.income} masked={isIncomeLocked} trimZero />} />
-                            <Stat dense label="Out" value={<Money amount={wrap.spent} trimZero />} className="pl-3" />
-                            <Stat dense label="Kept" value={isIncomeLocked ? <Money amount={0} masked /> : wrap.keptPct === null ? '—' : `${wrap.keptPct}%`} className="pl-3" />
+                            <Stat dense label="Out" value={<Money amount={wrap.spent} trimZero />} />
+                            <Stat dense label="Kept" value={isIncomeLocked ? <Money amount={0} masked /> : wrap.keptPct === null ? '—' : formatPercent(wrap.keptPct)} />
                         </div>
                         <p className="mt-3 text-label text-ink-faint">
                             {comparison.before > 0 ? (
@@ -155,7 +157,7 @@ export function AnalyticsPage() {
                 </div>
 
                 <div className="lg:col-start-1 lg:row-start-3">
-                    <Section title="Six months" aside={<span className="unit-label text-ink-faint">Spent</span>}>
+                    <Section title={barsEnd === thisMonth ? 'Six months' : `Six months to ${monthName(barsEnd)}`} aside={<span className="unit-label text-ink-faint">Spent</span>}>
                         <div className="grid grid-cols-6 gap-2 items-end h-44 border-b border-line" role="group" aria-label="Spending by month">
                             {bars.map(b => (
                                 <button
@@ -199,7 +201,7 @@ export function AnalyticsPage() {
                                                 onClick={() => void navigate({ to: '/transactions', search: { category: r.categoryId, month } })}
                                                 className="w-full grid grid-cols-[28px_minmax(0,1fr)_7.5rem] items-center gap-x-3 gap-y-1.5 py-3 border-b border-line text-left hover:bg-raised/60 transition-colors"
                                             >
-                                                <CategoryMark code={codes.get(r.categoryId) ?? '··'} color={cat?.color} icon={cat?.icon} name={cat?.name} size="sm" />
+                                                <CategoryMark code={codes.get(r.categoryId) ?? '··'} color={cat?.color} icon={cat?.icon} name={cat?.name ?? 'Uncategorised'} size="sm" />
                                                 <span className="text-body text-ink truncate">{cat?.name ?? 'Uncategorised'}</span>
                                                 <Money amount={r.spent} trimZero className="text-body font-medium text-right" />
                                                 <span className="col-start-2 h-1 bg-well relative" aria-hidden="true">

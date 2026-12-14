@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 npm run dev                  # the offline app (Dexie, PWA) on 5173; dev:cloud for Supabase
-npm run build                # tsc -b + offline PWA build into dist/; build:cloud → dist-cloud/
+npm run build                # tsc -b + offline build into dist/; build:cloud → dist-cloud/ (stops if the Supabase values are missing or secret). Both are PWAs
 npm run lint                 # eslint (whole repo); clean, keep it at zero
 npm run typecheck            # tsc -b (src only)
 npm run typecheck:functions  # deno check of the edge functions (via npx, nothing installed)
@@ -63,19 +63,22 @@ for `src/`.
 
 ### Data flow
 
-- `AuthContext` (`src/shared/context/AuthContext.tsx`) wraps auth: `user`, `session`, `isLoading`.
+- `AuthContext` (`src/shared/context/AuthContext.tsx`) wraps auth: `user`, `isLoading`, `isOffline`, `isRecovery`. No connection is never
+  treated as signed out. Sign-out is for this device only. `user` keeps its identity through token refreshes.
 - `AppContext` (`src/shared/context/AppContext.tsx`) is the single source of truth for
   transactions, categories, budgets, goals and settings. Each loads through TanStack Query
   (keys `[entity, userId]`) after a `seed` query runs `initializeUserData`. Mutations persist
   first, then update the query cache (including dependent entities: deleting a budget clears
   `budgetId` on its transactions, deleting a category clears it on goals and takes it out of budgets). They never throw:
   a failure shows an error toast and the mutation resolves to `false`, so callers only
-  decide whether to close their form. Bulk work (restore and import) calls the data layer
-  directly and refreshes once, so it doesn't toast per row. `loadError` drives the retry screen in `Layout`. Toasts live here too.
+  decide whether to close their form. A change to several rows is one data-layer call that applies fully or not at all
+  (`addTransactions`, `saveTransactions`, `deleteTransactions`, `deleteCategory(id, moveTo)`, `saveCycleStart`, `restoreUserData`).
+  Anything kept for later (an Undo) must read the query cache, not its render's lists. Forms make an entry's id when they open,
+  so saving again after a lost reply can't add it twice. `loadError` (nothing to show) drives the retry screen in `Layout`;
+  `reloadError` (older data is still shown) a thin notice. Toasts live here too.
   Every change tells other open tabs (`BroadcastChannel`) to reload, so none writes stale data over a backup.
   Adding or deleting a transaction toasts with an **Undo** action (`Toast.action`) instead
-  of asking first; batch callers pass `addTransaction(t, { quiet: true })` (and
-  `saveBudget(b, { quiet: true })`) and report once.
+  of asking first; callers that report by themselves pass `{ quiet: true }`.
 - `BackupContext` (`src/shared/context/BackupContext.tsx`, inside `AppProvider`) protects data
   that lives only in this browser:
   - It remembers the last backup (`localStorage` `pace-last-backup`: time plus a `fingerprint`
@@ -92,8 +95,8 @@ for `src/`.
     or reset; the last 10 are kept. Those actions toast **Undo**, which restores the snapshot.
   - It calls `navigator.storage.persist()` once there is data.
   - Restore either replaces everything through `DataLayer.restoreUserData` (all or nothing: one Dexie
-    transaction, ids kept, `createdAt` stamped in order) or merges (categories matched by
-    name, new ids). `validateBackup` reads v1 and v2 files.
+    transaction, ids kept, `createdAt` stamped in order) or merges (`mergeBackup`: categories matched by
+    name, rows matched by id, so adding a file twice adds nothing). `validateBackup` reads v1 and v2 files.
   Categories, budgets and goals still confirm before deleting because their deletes cascade.
 - `watchChanges` (data layer) reloads the app when the voice agent changes something (Supabase Realtime on
   `agent_changes`) and when the tab comes back into view; offline it does nothing.
@@ -169,7 +172,8 @@ which makes every `<Money>` render masked.
 
 ### Key hooks
 
-`src/shared/hooks/useData.ts`: `useFormatCurrency`, `useFilteredTransactions`. Plus
+`src/shared/hooks/useData.ts`: `useFormatCurrency` (masked with the header eye; `{ always: true }` for a figure
+being typed or approved), `useFilteredTransactions`. Plus
 `useCategoryCodes` (two-letter fallback codes for category marks), `useTween`, `useKeyboardInset` (how much the
 on-screen keyboard covers; `Sheet` uses it to sit above the keyboard), `useToday` (today
 at midnight; rolls over at midnight and on refocus, so use it instead of `new Date()` in
@@ -239,7 +243,7 @@ An outside agent (Claude's voice mode, or any MCP client) runs Pace through one 
 
 ### AI surfaces (cloud build, parked)
 
-Used only when there is no own key. Two Supabase Edge Functions (Deno) under
+Off unless `VITE_CLOUD_AI=1` at build time, and used only when there is no own key. Two Supabase Edge Functions (Deno) under
 `supabase/functions/`, called with the user's access token:
 
 | Surface | Client | Function |
@@ -329,7 +333,8 @@ can sit inside a row button; Home's envelopes and Plan share it), `EmptyState`, 
 (default): bare labels, the chosen one on a soft `bg-ink/10` pill that slides; for settings
 and filters, sized to content (don't `fill` pills). `variant="tabs"`: bare labels over a sliding ink underline, for switching what a page
 or sheet shows (Plan, the Add sheet header via `Sheet`'s `heading` prop, the transaction form).
-`Stat` is an unboxed readout (seam + unit label + figure), not a tile. Categories render as
+`Stat` is an unboxed readout (seam + unit label + figure), not a tile; `dense` ones sit in a `flex flex-wrap gap-y-3` row
+so a long figure wraps instead of being cut. Amounts are typed into `AmountField` (text, never `type=number`). Categories render as
 `CategoryMark` (a Lucide line icon in the category colour inside a same-hue hairline outline,
 no fill) or `CategoryGlyph` (the bare coloured icon, for chips), never emoji. Colour goes
 through `categoryTone()`, which mixes it toward ink so it reads on both themes. The category `icon` column holds a key from

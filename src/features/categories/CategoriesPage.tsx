@@ -3,7 +3,7 @@ import { Plus, Trash2, Tags, ChevronRight } from 'lucide-react';
 import { useApp } from '@/shared/context/AppContext';
 import type { Category } from '@/shared/types';
 import { Button } from '@/shared/ui/Button';
-import { Input } from '@/shared/ui/Input';
+import { Input, Select } from '@/shared/ui/Input';
 import { Field } from '@/shared/ui/Field';
 import { cn } from '@/shared/lib/cn';
 import { Segmented } from '@/shared/ui/Segmented';
@@ -32,11 +32,13 @@ const emptyForm = (): Partial<Category> => ({
 });
 
 export function CategoriesPage() {
-    const { categories, addCategory, updateCategory, deleteCategory, transactions, addToast } = useApp();
+    const { categories, addCategory, updateCategory, deleteCategory, transactions } = useApp();
     const [editingCat, setEditingCat] = useState<Category | null>(null);
     const [showForm, setShowForm] = useState(false);
     const [form, setForm] = useState<Partial<Category>>(emptyForm());
     const [deleteConfirm, setDeleteConfirm] = useState<Category | null>(null);
+    const [moveTo, setMoveTo] = useState('');
+    const [busy, setBusy] = useState(false);
     const codes = useCategoryCodes();
     const draftId = editingCat?.id ?? 'draft';
     const draftCode = categoryCodes([
@@ -46,27 +48,27 @@ export function CategoriesPage() {
     // Until an icon is picked, the name chooses one as it's typed.
     const draftIcon = isCategoryIconKey(form.icon) ? form.icon : guessCategoryIcon(form.name ?? '');
 
-    const handleSave = async () => {
-        const trimmedName = form.name?.trim();
-        if (!trimmedName || !form.color || !form.type) return;
+    const name = form.name?.trim() ?? '';
+    const taken = !!name && categories.some(c => c.id !== editingCat?.id && c.name.trim().toLowerCase() === name.toLowerCase());
+    // Narrowing the type would leave entries in a category that no longer fits them.
+    const stranded = editingCat && form.type !== 'both'
+        ? transactions.filter(t => t.categoryId === editingCat.id && t.type !== form.type).length
+        : 0;
 
-        const normalized = trimmedName.toLowerCase();
-        const duplicate = categories.some(
-            c => c.id !== editingCat?.id && c.name.trim().toLowerCase() === normalized
-        );
-        if (duplicate) {
-            addToast(`Category "${trimmedName}" already exists!`, 'error');
-            return;
-        }
+    const handleSave = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!name || taken || stranded > 0 || busy || !form.color || !form.type) return;
 
         const cat: Category = {
             id: editingCat?.id || crypto.randomUUID(),
-            name: trimmedName,
+            name,
             icon: draftIcon ?? '',
             color: form.color,
             type: form.type as Category['type'],
         };
+        setBusy(true);
         const ok = editingCat ? await updateCategory(cat) : await addCategory(cat);
+        setBusy(false);
         if (!ok) return;
         setShowForm(false);
         setEditingCat(null);
@@ -98,7 +100,7 @@ export function CategoriesPage() {
             <div className="flex items-start gap-3">
                 <div className="mr-auto">
                     <h1 className="text-title-lg font-semibold text-ink">Categories</h1>
-                    <p className="text-ink-faint text-label mt-0.5">{categories.length} categories · tap one to edit</p>
+                    <p className="text-ink-faint text-label mt-0.5">{categories.length} {categories.length === 1 ? 'category' : 'categories'} · tap one to edit</p>
                 </div>
                 <Button variant="secondary" className="px-3" aria-label="New category" onClick={() => { setEditingCat(null); setForm(emptyForm()); setShowForm(true); }}>
                     <Plus className="w-4 h-4" /> <span className="hidden sm:inline">New category</span>
@@ -147,20 +149,20 @@ export function CategoriesPage() {
                 footer={
                     <div className="flex gap-2">
                         {editingCat && (
-                            <Button iconOnly variant="ghost" aria-label={`Delete ${editingCat.name}`} onClick={() => { setDeleteConfirm(editingCat); handleCloseForm(); }}>
+                            <Button iconOnly variant="ghost" aria-label={`Delete ${editingCat.name}`} onClick={() => { setDeleteConfirm(editingCat); setMoveTo(''); handleCloseForm(); }}>
                                 <Trash2 className="w-4 h-4 text-danger-ink" />
                             </Button>
                         )}
-                        <Button variant="primary" className="flex-1 sm:flex-none sm:ml-auto sm:min-w-40" onClick={handleSave} disabled={!form.name?.trim()}>
+                        <Button variant="primary" className="flex-1 sm:flex-none sm:ml-auto sm:min-w-40" type="submit" form="category-form" loading={busy} disabled={!name || taken || stranded > 0}>
                             {editingCat ? 'Save changes' : 'Create category'}
                         </Button>
                     </div>
                 }
             >
-                <div className="p-5 space-y-5">
-                    <div className="flex items-end gap-3">
-                        <CategoryMark code={draftCode} color={form.color} icon={draftIcon ?? undefined} />
-                        <div className="flex-1"><Field label="Name" htmlFor="category-name">
+                <form id="category-form" onSubmit={handleSave} className="p-5 space-y-5">
+                    <div className="flex items-start gap-3">
+                        <CategoryMark code={draftCode} color={form.color} icon={draftIcon ?? undefined} className="mt-6" />
+                        <div className="flex-1"><Field label="Name" htmlFor="category-name" error={taken ? 'There is already a category with this name.' : undefined}>
                             <Input
                                 id="category-name"
                                 type="text"
@@ -179,6 +181,11 @@ export function CategoriesPage() {
                             onChange={type => setForm(f => ({ ...f, type }))}
                             options={[{ value: 'expense', label: 'Spending' }, { value: 'income', label: 'Income' }, { value: 'both', label: 'Either' }]}
                         />
+                        {stranded > 0 && (
+                            <p className="text-micro text-danger-ink" role="alert">
+                                {stranded} {stranded === 1 ? 'entry' : 'entries'} in it {stranded === 1 ? 'is' : 'are'} {form.type === 'income' ? 'spending' : 'income'}. Choose Either, or move {stranded === 1 ? 'it' : 'them'} first.
+                            </p>
+                        )}
                     </div>
 
                     <fieldset>
@@ -232,7 +239,7 @@ export function CategoriesPage() {
                             ))}
                         </div>
                     </fieldset>
-                </div>
+                </form>
             </Sheet>
 
             <Sheet isOpen={!!deleteConfirm} onClose={() => setDeleteConfirm(null)} title="Delete category?">
@@ -249,10 +256,26 @@ export function CategoriesPage() {
                                 )}
                             </div>
                         </div>
-                        <p className="text-ink-dim text-body">This can't be undone. Entries in it stay, shown as Uncategorised, and budgets and goals stop using it.</p>
+                        {getUsageCount(deleteConfirm.id) > 0 ? (
+                            <Field label="Its entries go to" htmlFor="delete-move" hint={moveTo ? 'Budgets and goals follow them.' : 'They stay in Spend, shown as Uncategorised.'}>
+                                <Select id="delete-move" value={moveTo} onChange={e => setMoveTo(e.target.value)}>
+                                    <option value="">No category</option>
+                                    {categories.filter(c => c.id !== deleteConfirm.id && (c.type === 'both' || c.type === deleteConfirm.type)).map(c => (
+                                        <option key={c.id} value={c.id}>{c.name}</option>
+                                    ))}
+                                </Select>
+                            </Field>
+                        ) : (
+                            <p className="text-ink-dim text-body">Nothing is logged in it. Budgets and goals stop using it.</p>
+                        )}
                         <div className="flex gap-2">
                             <Button variant="secondary" className="flex-1" onClick={() => setDeleteConfirm(null)}>Keep it</Button>
-                            <Button variant="danger" className="flex-1" onClick={async () => { if (await deleteCategory(deleteConfirm.id)) setDeleteConfirm(null); }}>Delete</Button>
+                            <Button variant="danger" className="flex-1" loading={busy} onClick={async () => {
+                                setBusy(true);
+                                const ok = await deleteCategory(deleteConfirm.id, moveTo || undefined);
+                                setBusy(false);
+                                if (ok) setDeleteConfirm(null);
+                            }}>Delete</Button>
                         </div>
                     </div>
                 )}

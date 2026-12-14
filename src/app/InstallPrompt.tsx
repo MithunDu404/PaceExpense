@@ -1,86 +1,59 @@
 import { useState, useEffect } from 'react';
 import { Download, X } from 'lucide-react';
 import { Button } from '@/shared/ui/Button';
-import { DATA_MODE } from '@/shared/lib/mode';
 
 interface BeforeInstallPromptEvent extends Event {
-    readonly platforms: string[];
-    readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+    readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
     prompt(): Promise<void>;
 }
 
+const DISMISSED_KEY = 'pace-install-dismissed';
+
 export function InstallPrompt() {
-    const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-    const [dismissed, setDismissed] = useState(false);
+    const [offer, setOffer] = useState<BeforeInstallPromptEvent | null>(null);
 
     useEffect(() => {
-        if (DATA_MODE !== 'offline') return;
-
-        // Request storage persistence so local data is never evicted by browser cache pressure
-        if ('storage' in navigator && 'persist' in navigator.storage) {
-            navigator.storage.persist().then((isPersisted) => {
-                if (isPersisted) {
-                    console.info('Persistent storage granted for offline data.');
-                }
-            }).catch(err => console.warn('Could not request persistent storage:', err));
-        }
-
-        const handleBeforeInstall = (e: Event) => {
+        const onOffer = (e: Event) => {
+            if (localStorage.getItem(DISMISSED_KEY)) return;
             e.preventDefault();
-            setInstallPrompt(e as BeforeInstallPromptEvent);
+            setOffer(e as BeforeInstallPromptEvent);
         };
-
-        const handleAppInstalled = () => {
-            setInstallPrompt(null);
-            if ('storage' in navigator && 'persist' in navigator.storage) {
-                navigator.storage.persist();
-            }
-        };
-
-        window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-        window.addEventListener('appinstalled', handleAppInstalled);
-
+        const onInstalled = () => setOffer(null);
+        window.addEventListener('beforeinstallprompt', onOffer);
+        window.addEventListener('appinstalled', onInstalled);
         return () => {
-            window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-            window.removeEventListener('appinstalled', handleAppInstalled);
+            window.removeEventListener('beforeinstallprompt', onOffer);
+            window.removeEventListener('appinstalled', onInstalled);
         };
     }, []);
 
-    if (DATA_MODE !== 'offline' || !installPrompt || dismissed) {
-        return null;
-    }
+    if (!offer) return null;
 
-    const handleInstall = async () => {
-        if (!installPrompt) return;
-        await installPrompt.prompt();
-        const choice = await installPrompt.userChoice;
-        if (choice.outcome === 'accepted') {
-            setInstallPrompt(null);
-            if ('storage' in navigator && 'persist' in navigator.storage) {
-                navigator.storage.persist();
-            }
-        }
+    const dismiss = () => {
+        localStorage.setItem(DISMISSED_KEY, '1');
+        setOffer(null);
+    };
+
+    // The browser lets each offer be used once, whatever the answer.
+    const install = async () => {
+        await offer.prompt();
+        if ((await offer.userChoice).outcome === 'dismissed') dismiss();
+        else setOffer(null);
     };
 
     return (
-        <div className="fixed inset-x-4 bottom-[var(--bottom-nav-clearance)] z-50 sm:inset-x-auto sm:right-4 sm:max-w-sm rounded-lg border border-accent/30 bg-raised p-4 shadow-raised animate-fade-in flex items-center justify-between gap-3">
+        <div className="fixed inset-x-4 bottom-[var(--bottom-nav-clearance)] z-50 sm:inset-x-auto sm:right-4 sm:max-w-sm rounded-lg border border-line bg-raised p-4 shadow-raised animate-fade-in flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-ink">Install Pace App</p>
-                <p className="text-micro text-ink-faint truncate">Install for fast offline access on your device.</p>
+                <p className="text-body font-semibold text-ink">Install Pace</p>
+                <p className="text-micro text-ink-faint">Opens from your home screen, like any other app.</p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-                <Button size="sm" variant="primary" onClick={handleInstall}>
-                    <Download className="w-3.5 h-3.5" />
-                    Install
+            <div className="flex items-center gap-1 shrink-0">
+                <Button size="sm" variant="primary" onClick={() => void install()}>
+                    <Download className="w-3.5 h-3.5" /> Install
                 </Button>
-                <button
-                    type="button"
-                    onClick={() => setDismissed(true)}
-                    className="p-1 text-ink-faint hover:text-ink rounded transition-colors"
-                    aria-label="Dismiss install prompt"
-                >
+                <Button iconOnly size="sm" variant="ghost" aria-label="Not now" onClick={dismiss}>
                     <X className="w-4 h-4" />
-                </button>
+                </Button>
             </div>
         </div>
     );
