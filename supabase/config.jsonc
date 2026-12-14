@@ -465,6 +465,13 @@
     // },
   },
 
+  // The voice agent's server checks its own keys, which are not Supabase tokens.
+  "functions": {
+    "pace-mcp": {
+      "verify_jwt": false
+    }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,

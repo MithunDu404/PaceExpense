@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 dist-cloud
+supabase/functions/pace-mcp/core.js
 *.local
 
 # Editor directories and files

@@ -120,7 +120,23 @@ Direction: single user, mostly offline, AI later through the user's own API keys
 - Default categories stay deleted; Apply all applies once; card statements with negative payments read right; tidy-up keeps the oldest copy with everyone's notes, tags and budget; ₹0 entries refused; Home's total matches its budget rows with future-dated entries.
 - Crash screens for pages and sheets. Stricter backup checks.
 - Cloud (parked): migration `20261212120000_review_fixes.sql` (goals cascade, `reserve_ai_call`, pay-cycle `monthly_summary`), generic function errors, recovery only through a real link, AI keys cleared on sign-out.
-- Before deploying the cloud build: run that migration, then deploy both functions together (the old ones don't count calls with it). Cloud restore still writes row by row (it now says so and offers Undo); the Gemini fallback sends data to OpenRouter only if `OPENROUTER_API_KEY` is set.
+- Before deploying the cloud build: run that migration, then deploy both functions together (the old ones don't count calls with it). The Gemini fallback sends data to OpenRouter only if `OPENROUTER_API_KEY` is set.
+
+## Done (voice agent, 2026-12-14)
+
+Direction: the owner runs Pace by voice from their phone, so the cloud version is no longer parked. First choice is Claude's voice mode with a custom connector; the same server works for a custom agent.
+- `pace-mcp` edge function with 16 tools over the app's own maths (`src/agent/`), keys and an activity list with Undo in Settings, migration `20261214120000_voice_agent.sql`.
+- Cloud: restore is all or nothing (`restore_user_data`); the app reloads when the agent or another device changes data.
+- `vercel.json` now deploys the cloud build.
+- Tests: 143 unit, 15 server tests on PGlite (`npm run agent:test`, also in CI), 44 e2e.
+- Not yet tried: a live Supabase project, Claude as the client, voice itself.
+
+## Next (voice agent)
+
+0. `finance-chat` and `capture-parse` still read Supabase's old `anon` and `service_role` keys, which go away in early 2027; move them to the new keys before using them. `pace-mcp` already uses the new secret key.
+1. Owner: create the Supabase project and follow README "Voice agent".
+2. Try it by voice; tune tool descriptions and the server instructions from what goes wrong.
+3. If Claude's voice mode isn't good enough, build a custom agent against the same server.
 
 ## Next (AI)
 

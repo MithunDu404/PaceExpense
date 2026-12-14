@@ -262,7 +262,9 @@ Open `http://localhost:5173` in your browser.
 | `npm run db:start` / `npm run db:reset` | Local Supabase stack (needs Docker) |
 | `npm run db:push` | Apply new migrations to the linked project |
 | `npm run db:types` | Regenerate `src/shared/types/database.ts` from the linked project |
-| `npm run functions:deploy` | Deploy the edge functions |
+| `npm run functions:deploy` | Deploy the two AI edge functions |
+| `npm run agent:test` | Test the voice agent's server against an in-memory Postgres |
+| `npm run agent:deploy` | Build and deploy the voice agent's server |
 
 ## Database
 
@@ -306,13 +308,49 @@ The app is ready to deploy on Vercel or any static hosting provider that support
 
 ### Vercel steps
 
-1. Push the repository to GitHub.
-2. Import the project into Vercel.
-3. Add the environment variables:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-4. Deploy the app.
-5. Update the Supabase Auth URL configuration with your production domain.
+`vercel.json` builds the online (Supabase) version, so the phone, the laptop and the voice agent share the same data.
+
+1. Push the repository to GitHub and import it into Vercel. Leave the build settings as they are.
+2. Add the environment variables `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_SUPABASE_REGION` (for example `ap-south-1`).
+3. Deploy.
+4. In Supabase, under Authentication → URL Configuration, set the Site URL to your Vercel address.
+
+To host the offline version instead, change `vercel.json` to `npm run build` and `dist`.
+
+---
+
+## Voice agent
+
+Pace can be run by voice from Claude, or any agent that speaks MCP: ask what you spent, add entries, change budgets and goals, undo. The server is one Supabase Edge Function (`pace-mcp`). It runs the app's own calculations and no AI, so its figures always match the app.
+
+### Set it up
+
+1. Create a free Supabase project. Pick the region closest to you (Mumbai is `ap-south-1`).
+2. Put the project's values in `.env`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (the publishable key, `sb_publishable_…`) and `VITE_SUPABASE_REGION`. Never put the secret key there.
+3. Create the tables and the server:
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <your-project-ref>
+   npm run db:push
+   npm run agent:deploy
+   ```
+4. In Supabase, under Authentication → URL Configuration, set the Site URL to `http://localhost:5173` so the confirmation email leads back to the app. Run `npm run dev:cloud`, create your account and confirm the email. Then turn off new sign-ups in Supabase, under Authentication.
+5. To bring entries from the offline app: use "Back up now" there, then Settings → Backups → "Restore from a file" here.
+6. In Settings → Voice agent, make a key and copy it.
+7. In Claude on the web, under Connectors, add a custom connector. Paste the server address from Settings, choose API key, send it as `x-api-key`, and paste the key. The connector then shows up in the phone app too.
+
+Try: "How am I doing this month?", "I spent 200 on an auto and 450 on lunch", "Undo that", "Set a 3,000 budget for transport".
+
+### What it can and can't do
+
+- It can read everything, and add, change and delete entries, budgets, goals and categories, and set the month start and income goal.
+- It can't clear all data, restore backups, or see or change the income PIN. Untick "Can see income" to keep income from it.
+- Deleting needs a yes first. The latest 20 changes are listed in Settings, each with Undo, unless the same thing was edited since.
+- A request repeated within two minutes is saved once.
+
+### Check it
+
+`npm run agent:test` runs the real server and migrations against an in-memory Postgres; nothing needs to be installed or deployed.
 
 ---
 

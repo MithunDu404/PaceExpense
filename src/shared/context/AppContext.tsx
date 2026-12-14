@@ -8,7 +8,7 @@ import {
     getBudgets, saveBudget as dbSaveBudget, deleteBudget as dbDeleteBudget,
     getGoals, saveGoal as dbSaveGoal, deleteGoal as dbDeleteGoal,
     getSettings, saveSettings as dbSaveSettings, saveCycleStart as dbSaveCycleStart,
-    initializeUserData,
+    initializeUserData, watchChanges,
 } from '@/shared/data/db';
 import { DEFAULT_SETTINGS } from '@/shared/data/types';
 import { hashPin } from '@/shared/lib/security';
@@ -179,6 +179,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
             channel.close();
         };
     }, [userId, reload]);
+
+    useEffect(() => {
+        if (!userId) return;
+        return watchChanges(userId, () => {
+            void reload();
+            void queryClient.invalidateQueries({ queryKey: ['agent-changes', userId] });
+        });
+    }, [userId, reload, queryClient]);
 
     const refreshData = useCallback(async () => {
         tabs.current?.postMessage('changed');

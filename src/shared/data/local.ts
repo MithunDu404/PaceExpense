@@ -268,8 +268,6 @@ export async function clearAllCategories(userId: string): Promise<void> {
     await localDb.categories.where('userId').equals(userId).delete();
 }
 
-export const restoreIsAtomic = true;
-
 // One transaction, so a failed restore leaves the old data untouched. Stamps
 // createdAt so rows keep their order: budgets resolve in creation order, and
 // same-day transactions list newest first.
@@ -303,6 +301,10 @@ export async function restoreUserData(userId: string, data: RestoreData): Promis
     });
 }
 
+// Nothing outside this browser can change the data, and no agent can reach it.
+export const watchChanges: DataLayer['watchChanges'] = () => () => undefined;
+export const agentAccess: DataLayer['agentAccess'] = null;
+
 const _dataLayerCheck: DataLayer = {
     initializeUserData,
     getTransactions,
@@ -322,7 +324,8 @@ const _dataLayerCheck: DataLayer = {
     saveCycleStart,
     clearAllUserData,
     clearAllCategories,
-    restoreIsAtomic,
     restoreUserData,
+    watchChanges,
+    agentAccess,
 };
 void _dataLayerCheck;

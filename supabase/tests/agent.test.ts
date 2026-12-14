@@ -1,0 +1,318 @@
+// The whole voice agent path except Supabase itself: MCP requests over HTTP →
+// the pace-mcp server → the real migrations on an in-memory Postgres.
+// Run with `npm run agent:test`.
+import { PGlite } from 'npm:@electric-sql/pglite@0.6.2';
+import assert from 'node:assert/strict';
+import { agent } from '../functions/pace-mcp/core.js';
+import { createHandler, type Rpc } from '../functions/pace-mcp/server.ts';
+
+// Monday 14 December 2026, 01:30 in India: still the 13th in UTC.
+const NOW = new Date('2026-12-13T20:00:00Z');
+const KEY = 'pace_test';
+const ME = '11111111-1111-4111-8111-111111111111';
+const OTHER = '22222222-2222-4222-8222-222222222222';
+
+async function hashOf(text: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function database() {
+  const db = await PGlite.create();
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role bypassrls;
+    grant usage on schema public to anon, authenticated, service_role;
+    create schema auth; create table auth.users (id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    grant usage on schema auth to authenticated, service_role;
+    create publication supabase_realtime;
+  `);
+  const dir = new URL('../migrations/', import.meta.url);
+  const files = [...Deno.readDirSync(dir)].map((f) => f.name).sort();
+  for (const f of files) await db.exec(await Deno.readTextFile(new URL(f, dir)));
+  await db.exec(`insert into auth.users values ('${ME}'), ('${OTHER}')`);
+  return db;
+}
+
+const CATS = {
+  food: 'aaaaaaaa-0000-4000-8000-000000000001',
+  transport: 'aaaaaaaa-0000-4000-8000-000000000002',
+  salary: 'aaaaaaaa-0000-4000-8000-000000000003',
+  other: 'aaaaaaaa-0000-4000-8000-000000000004',
+};
+
+async function setup() {
+  const db = await database();
+  await db.exec(`
+    insert into settings (user_id, currency, currency_symbol, monthly_income_goal) values ('${ME}', 'INR', '₹', 50000);
+    insert into categories (id, user_id, name, icon, color, type) values
+      ('${CATS.food}', '${ME}', 'Food & Dining', 'food', '#111111', 'expense'),
+      ('${CATS.transport}', '${ME}', 'Transport', 'car', '#222222', 'expense'),
+      ('${CATS.salary}', '${ME}', 'Salary', 'salary', '#333333', 'income'),
+      ('${CATS.other}', '${ME}', 'Other', 'other', '#444444', 'both');
+    insert into budgets (id, user_id, name, category_ids, amount, month) values
+      ('bbbbbbbb-0000-4000-8000-000000000001', '${ME}', 'Food', '{${CATS.food}}', 6000, '2026-12');
+    insert into transactions (user_id, amount, type, category_id, description, date) values
+      ('${ME}', 450.50, 'expense', '${CATS.food}', 'Swiggy dinner', '2026-12-10'),
+      ('${ME}', 300, 'expense', '${CATS.food}', 'Swiggy lunch', '2026-11-05'),
+      ('${ME}', 120, 'expense', '${CATS.transport}', 'Uber', '2026-12-02'),
+      ('${ME}', 60000, 'income', '${CATS.salary}', 'Salary', '2026-12-01'),
+      ('${OTHER}', 99999, 'expense', '${CATS.food}', 'Not mine', '2026-12-10');
+    insert into agent_keys (user_id, name, key_hash) values ('${ME}', 'Claude', '${await hashOf(KEY)}');
+  `);
+  let calls = 0;
+  const rpc: Rpc = async (name, args) => {
+    calls++;
+    const names = Object.keys(args);
+    const values = Object.values(args).map((v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : v));
+    return await db.transaction(async (tx) => {
+      await tx.exec('set local role service_role');
+      const { rows } = await tx.query<{ r: unknown }>(`select public.${name}(${names.map((n, i) => `${n} => $${i + 1}`).join(', ')}) as r`, values);
+      return rows[0].r;
+    });
+  };
+  const handler = createHandler(agent, rpc, () => NOW);
+
+  const send = (method: string, params: unknown, headers: Record<string, string> = { authorization: `Bearer ${KEY}` }) =>
+    handler(new Request('https://x.test/functions/v1/pace-mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    }));
+  const read = async (res: Response) => {
+    const body = await res.text();
+    const line = body.split('\n').find((l) => l.startsWith('data:'));
+    return JSON.parse(line ? line.slice(5) : body);
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const call = async (name: string, args: unknown = {}): Promise<any> => {
+    const { result, error } = await read(await send('tools/call', { name, arguments: args }));
+    if (error) throw new Error(JSON.stringify(error));
+    const text = result.content[0].text;
+    return result.isError ? { error: text } : JSON.parse(text);
+  };
+  const asMe = <T>(sql: string, params: unknown[] = []) =>
+    db.transaction(async (tx) => {
+      await tx.exec(`set local role authenticated; set local "request.jwt.claim.sub" = '${ME}'`);
+      return (await tx.query<T>(sql, params)).rows;
+    });
+  return { db, send, read, call, asMe, rpcCalls: () => calls };
+}
+
+Deno.test('connects, lists its tools, and refuses a wrong or missing key', async () => {
+  const { send, read } = await setup();
+  const init = await read(await send('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } }));
+  assert.equal(init.result.serverInfo.name, 'pace');
+  assert.match(init.result.instructions, /undo/);
+  const { result } = await read(await send('tools/list', {}));
+  assert.equal(result.tools.length, agent.tools.length);
+  for (const t of result.tools) assert.equal(t.inputSchema.type, 'object', t.name);
+
+  assert.equal((await send('tools/list', {}, { 'x-api-key': KEY })).status, 200);
+  assert.equal((await send('tools/list', {}, {})).status, 401);
+  assert.equal((await send('tools/call', { name: 'get_overview', arguments: {} }, { authorization: 'Bearer pace_wrong' })).status, 401);
+});
+
+Deno.test('overview: exact figures, the user’s own date, nobody else’s data', async () => {
+  const { call } = await setup();
+  const o = await call('get_overview');
+  assert.equal(o.today, '2026-12-14, Monday');
+  assert.equal(o.spent, 570.5);
+  assert.equal(o.income, 60000);
+  assert.equal(o.kept, 59429.5);
+  assert.equal(o.budgets[0].left, 5549.5);
+  assert.ok(!JSON.stringify(o).includes('Not mine'));
+});
+
+Deno.test('adds an entry, ignores the retry, and undoes it', async () => {
+  const { call, asMe } = await setup();
+  const args = { entries: [{ amount: 200, description: 'Swiggy snacks' }, { amount: 80, description: 'auto to office', date: 'yesterday' }] };
+  const added = await call('add_entries', args);
+  assert.equal(added.entries.length, 2);
+  assert.match(added.done, /₹200 Swiggy snacks \(Food & Dining, today\), ₹80 auto to office \(Transport, yesterday\)/);
+  assert.deepEqual(added.budgets, ['Food budget: ₹5,349.50 left of ₹6,000']);
+
+  const again = await call('add_entries', args);
+  assert.match(again.alreadySaved, /Swiggy snacks/);
+  const rows = await asMe<{ n: number }>(`select count(*)::int as n from transactions where date >= '2026-12-13'`);
+  assert.equal(rows[0].n, 2);
+
+  await call('add_entries', { ...args, repeat: true });
+  assert.equal((await asMe<{ n: number }>(`select count(*)::int as n from transactions where date >= '2026-12-13'`))[0].n, 4);
+
+  await call('undo');
+  await call('undo');
+  assert.equal((await asMe<{ n: number }>(`select count(*)::int as n from transactions where date >= '2026-12-13'`))[0].n, 0);
+  assert.match((await call('undo')).error, /nothing to undo/);
+});
+
+Deno.test('two copies of one request sent together save once', async () => {
+  const { call, asMe } = await setup();
+  const args = { entries: [{ amount: 75, description: 'Chai' }] };
+  const both = await Promise.all([call('add_entries', args), call('add_entries', args)]);
+  assert.equal(both.filter((r) => r.done).length, 1);
+  assert.equal((await asMe<{ n: number }>(`select count(*)::int as n from transactions where amount = 75`))[0].n, 1);
+});
+
+Deno.test('changes, deletes after a yes, and puts both back', async () => {
+  const { call, asMe } = await setup();
+  const found = await call('search_entries', { text: 'uber' });
+  const id = found.items[0].id;
+  await call('update_entries', { ids: [id], amount: 150, category: 'food' });
+  const [after] = await asMe<{ amount: string; category_id: string }>(`select amount, category_id from transactions where description = 'Uber'`);
+  assert.equal(Number(after.amount), 150);
+  assert.equal(after.category_id, CATS.food);
+
+  const ask = await call('delete_entries', { ids: [id] });
+  assert.match(ask.needsConfirmation, /₹150 Uber/);
+  assert.equal((await asMe(`select 1 from transactions where description = 'Uber'`)).length, 1);
+  await call('delete_entries', { ids: [id], confirm: true });
+  assert.equal((await asMe(`select 1 from transactions where description = 'Uber'`)).length, 0);
+
+  await call('undo');
+  await call('undo');
+  const [back] = await asMe<{ amount: string; category_id: string }>(`select amount, category_id from transactions where description = 'Uber'`);
+  assert.equal(Number(back.amount), 120);
+  assert.equal(back.category_id, CATS.transport);
+});
+
+Deno.test('undo keeps later edits to other fields and refuses when its own field changed', async () => {
+  const { call, asMe } = await setup();
+  const id = (await call('search_entries', { text: 'uber' })).items[0].id;
+  await call('update_entries', { ids: [id], amount: 150 });
+  await asMe(`update transactions set notes = 'edited in the app' where description = 'Uber'`);
+  assert.match((await call('undo')).undone, /Uber/);
+  const [row] = await asMe<{ amount: string; notes: string }>(`select amount, notes from transactions where description = 'Uber'`);
+  assert.equal(Number(row.amount), 120);
+  assert.equal(row.notes, 'edited in the app');
+
+  await call('update_entries', { ids: [id], amount: 175 });
+  await asMe(`update transactions set amount = 180 where description = 'Uber'`);
+  assert.match((await call('undo')).error, /edited since/);
+  assert.equal(Number((await asMe<{ amount: string }>(`select amount from transactions where description = 'Uber'`))[0].amount), 180);
+});
+
+Deno.test('budgets: make, change, remove with a pinned entry, undo', async () => {
+  const { call, asMe } = await setup();
+  const made = await call('save_budgets', { budgets: [{ name: 'Transport', amount: 2000 }, { name: 'food', amount: 7000 }] });
+  assert.match(made.done, /New budget Transport: ₹2,000 for December 2026, Changed budget Food: ₹7,000/);
+  const id = (await call('search_entries', { text: 'uber' })).items[0].id;
+  await call('update_entries', { ids: [id], budget: 'food' });
+  assert.equal((await call('get_budgets')).budgets.find((b: { name: string }) => b.name === 'Food').spent, 570.5);
+
+  assert.ok((await call('delete_budget', { name: 'food' })).needsConfirmation);
+  await call('delete_budget', { name: 'food', confirm: true });
+  assert.equal((await asMe(`select 1 from budgets where name = 'Food'`)).length, 0);
+  await call('undo');
+  const [uber] = await asMe<{ budget_id: string }>(`select budget_id from transactions where description = 'Uber'`);
+  assert.equal(uber.budget_id, 'bbbbbbbb-0000-4000-8000-000000000001');
+});
+
+Deno.test('goals: start, add money once, finish, delete, undo', async () => {
+  const { call, asMe } = await setup();
+  await call('save_goal', { name: 'Goa trip', target: 20000, deadline: '2027-06-01' });
+  await call('save_goal', { name: 'goa', addAmount: 5000 });
+  assert.ok((await call('save_goal', { name: 'goa', addAmount: 5000 })).alreadySaved);
+  assert.match((await call('save_goal', { name: 'goa', addAmount: -6000 })).error, /Only ₹5,000/);
+  assert.equal((await call('save_goal', { name: 'goa', addAmount: 15000 })).goal.status, 'reached');
+  await call('delete_goal', { name: 'goa', confirm: true });
+  await call('undo');
+  const [g] = await asMe<{ current_amount: string; status: string }>(`select current_amount, status from goals`);
+  assert.equal(Number(g.current_amount), 20000);
+  assert.equal(g.status, 'completed');
+});
+
+Deno.test('categories: delete moves entries and budgets, undo brings all of it back', async () => {
+  const { call, asMe } = await setup();
+  assert.match((await call('delete_category', { name: 'food' })).error, /2 entries/);
+  await call('delete_category', { name: 'food', moveTo: 'other', confirm: true });
+  assert.equal((await asMe(`select 1 from transactions where category_id = '${CATS.food}'`)).length, 0);
+  assert.deepEqual((await asMe<{ category_ids: string[] }>(`select category_ids from budgets`))[0].category_ids, [CATS.other]);
+  await call('undo');
+  assert.equal((await asMe(`select 1 from transactions where category_id = '${CATS.food}'`)).length, 2);
+  assert.deepEqual((await asMe<{ category_ids: string[] }>(`select category_ids from budgets`))[0].category_ids, [CATS.food]);
+
+  await call('save_category', { name: 'Pets' });
+  await call('add_entries', { entries: [{ amount: 500, description: 'Vet', category: 'pets' }] });
+  const pets = (await call('recent_changes')).changes.find((c: { what: string }) => c.what.includes('New category'));
+  assert.match((await call('undo', { change: pets.id })).error, /now use that category/);
+});
+
+Deno.test('month start moves this month’s budgets with it, keeps the PIN, and can be undone', async () => {
+  const { db, call, asMe } = await setup();
+  await db.exec(`update settings set income_pin_enabled = true, income_pin_hash = 'secret' where user_id = '${ME}'`);
+  await call('save_settings', { monthStartDay: 25 });
+  const state = () => asMe<{ d: number; m: string; p: string }>(`select cycle_start_day as d, income_pin_hash as p, (select month from budgets limit 1) as m from settings`);
+  assert.deepEqual((await state())[0], { d: 25, p: 'secret', m: '2026-11' });
+  await call('undo');
+  assert.deepEqual((await state())[0], { d: 1, p: 'secret', m: '2026-12' });
+});
+
+Deno.test('income switched off hides it everywhere', async () => {
+  const { db, call } = await setup();
+  await call('add_entries', { entries: [{ amount: 7777, description: 'Salary bonus', type: 'income' }] });
+  await db.exec(`update agent_keys set show_income = false`);
+  for (const [name, args] of [['get_overview', {}], ['search_entries', { text: 'salary' }], ['compare_periods', {}], ['get_budgets', {}], ['recent_changes', {}]] as const) {
+    const text = JSON.stringify(await call(name, args));
+    assert.ok(!/60000|67777|7777|50000/.test(text), `${name}: ${text}`);
+  }
+  assert.match((await call('search_entries', { type: 'income' })).error, /turned income off/);
+  assert.match((await call('undo')).error, /nothing to undo/);
+});
+
+Deno.test('a bad change in a batch saves nothing', async () => {
+  const { db } = await setup();
+  const before = await db.query('select * from transactions order by id');
+  await assert.rejects(db.query(`select agent_commit($1, 'x', 'x', $2)`, [await hashOf(KEY), JSON.stringify([
+    { table: 'transactions', id: '99999999-0000-4000-8000-000000000001', after: { id: '99999999-0000-4000-8000-000000000001', amount: 5, type: 'expense', category_id: CATS.food, date: '2026-12-01' } },
+    { table: 'transactions', id: '99999999-0000-4000-8000-000000000002', after: null },
+  ])]));
+  assert.deepEqual((await db.query('select * from transactions order by id')).rows, before.rows);
+});
+
+Deno.test('signed-in users reach only their own rows, and never the agent’s functions', async () => {
+  const { db, asMe, call } = await setup();
+  await call('add_entries', { entries: [{ amount: 10, description: 'Mine' }] });
+  const asOther = <T>(sql: string) =>
+    db.transaction(async (tx) => {
+      await tx.exec(`set local role authenticated; set local "request.jwt.claim.sub" = '${OTHER}'`);
+      return (await tx.query<T>(sql)).rows;
+    });
+  assert.equal((await asOther(`select * from agent_keys`)).length, 0);
+  assert.equal((await asOther(`select * from agent_changes`)).length, 0);
+  assert.deepEqual((await asOther<{ r: { status: string } }>(`select undo_agent_change('${ME}') as r`))[0].r, { status: 'nothing' });
+  await assert.rejects(asMe(`select agent_snapshot('x')`), /permission denied/);
+  const [own] = await asMe<{ id: string }>(`select id from agent_changes`);
+  assert.equal((await asMe<{ r: { status: string } }>(`select undo_agent_change('${ME}', '${own.id}') as r`))[0].r.status, 'ok');
+  await assert.rejects(asOther(`select put_user_row('${OTHER}', 'categories', '{"id":"${CATS.food}","name":"x","icon":"","color":"#fff","type":"expense"}')`));
+});
+
+Deno.test('restore replaces everything, or changes nothing', async () => {
+  const { asMe } = await setup();
+  const t = (id: string, amount: number) => ({ id, amount, type: 'expense', category_id: CATS.food, description: `n${id.slice(-2)}`, date: '2026-12-01' });
+  const settings = [{ currency: 'INR', currency_symbol: '₹', monthly_income_goal: 1, cycle_start_day: 5 }];
+  const bad = { categories: [], budgets: [], goals: [], settings, transactions: [t('cccccccc-0000-4000-8000-000000000001', 5), t('cccccccc-0000-4000-8000-000000000002', -5)] };
+  await assert.rejects(asMe(`select restore_user_data($1)`, [JSON.stringify(bad)]));
+  assert.equal((await asMe(`select 1 from transactions`)).length, 4);
+
+  const many = Array.from({ length: 5000 }, (_, i) => t(`cccccccc-0000-4000-8000-${String(i).padStart(12, '0')}`, i + 1));
+  const started = performance.now();
+  await asMe(`select restore_user_data($1)`, [JSON.stringify({ ...bad, transactions: many })]);
+  console.log(`restored 5000 entries in ${Math.round(performance.now() - started)}ms`);
+  assert.equal((await asMe(`select 1 from transactions`)).length, 5000);
+  assert.equal((await asMe<{ d: number }>(`select cycle_start_day as d from settings`))[0].d, 5);
+});
+
+Deno.test('stays quick and short with 5,000 entries', async () => {
+  const { db, call, rpcCalls } = await setup();
+  await db.exec(`insert into transactions (user_id, amount, type, category_id, description, date)
+    select '${ME}', 50 + i % 900, 'expense', case when i % 2 = 0 then '${CATS.food}' else '${CATS.transport}' end::uuid, 'Shop ' || i % 150, date '2026-12-14' - i / 5
+    from generate_series(1, 5000) i`);
+  for (const [name, args] of [['get_overview', {}], ['search_entries', { text: 'shop 12', period: 'this_year' }], ['compare_periods', {}], ['get_budgets', {}], ['add_entries', { entries: [{ amount: 12, description: 'Shop 3' }] }]] as const) {
+    const from = rpcCalls();
+    const started = performance.now();
+    const text = JSON.stringify(await call(name, args));
+    console.log(`${name}: ${Math.round(performance.now() - started)}ms, ${text.length} characters, ${rpcCalls() - from} database calls`);
+    assert.ok(text.length < 4000, `${name} reply is ${text.length} characters`);
+  }
+});

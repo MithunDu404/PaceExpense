@@ -31,14 +31,17 @@ jobs:
       - run: npm run build:cloud
 
   functions:
-    name: Edge functions type-check
+    name: Edge functions and voice agent
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+          cache: npm
+      - run: npm ci
       - run: npm run typecheck:functions
+      - run: npm run agent:test
 
   e2e:
     name: End-to-end (offline build)

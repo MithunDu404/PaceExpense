@@ -12,6 +12,9 @@ npm run typecheck            # tsc -b (src only)
 npm run typecheck:functions  # deno check of the edge functions (via npx, nothing installed)
 npm test                     # vitest: src/**/*.test.ts and supabase/functions/**/*.test.ts
 npm run test:e2e             # playwright against the offline build (no secrets needed)
+npm run agent:build          # bundle src/agent into supabase/functions/pace-mcp/core.js (git-ignored)
+npm run agent:test           # deno: the real MCP server + migrations on an in-memory Postgres (PGlite)
+npm run agent:deploy         # build and deploy the voice agent's server
 npm run db:types             # regenerate src/shared/types/database.ts (needs supabase link)
 ```
 
@@ -88,11 +91,13 @@ for `src/`.
   - Snapshots, in the same database: one a day, and one before every restore, import, clear
     or reset; the last 10 are kept. Those actions toast **Undo**, which restores the snapshot.
   - It calls `navigator.storage.persist()` once there is data.
-  - Restore either replaces everything through `DataLayer.restoreUserData` (local: one Dexie
+  - Restore either replaces everything through `DataLayer.restoreUserData` (all or nothing: one Dexie
     transaction, ids kept, `createdAt` stamped in order) or merges (categories matched by
     name, new ids). `validateBackup` reads v1 and v2 files.
   Categories, budgets and goals still confirm before deleting because their deletes cascade.
-- `src/shared/data/cloud.ts` holds every Supabase query and is the **only** place snake_case
+- `watchChanges` (data layer) reloads the app when the voice agent changes something (Supabase Realtime on
+  `agent_changes`) and when the tab comes back into view; offline it does nothing.
+- `src/shared/data/cloud.ts` holds every Supabase query; `rows.ts` is the **only** place snake_case
   columns map to camelCase app types; `local.ts` is the Dexie twin behind the same
   `DataLayer` interface. Adding a field means editing the type in `src/shared/types/index.ts`,
   a migration, `database.ts`, and both mappers in both layers.
@@ -211,6 +216,26 @@ the cloud functions; `voice`), not on `FEATURES.ai`.
 - Tidy up (`features/transactions/tidy.ts` + `TidySheet`): duplicates (never ticked by default: two equal fares can be real) and vague
   names are found in code; `shared/ai/names.ts` suggests names. It takes a `before-tidy` snapshot first.
 - `e2e/ai.spec.ts` mocks OpenRouter, so it tests the app's side, not a model's quality.
+
+### Voice agent (MCP server)
+
+An outside agent (Claude's voice mode, or any MCP client) runs Pace through one edge function,
+`supabase/functions/pace-mcp`. No model runs there.
+
+- The tools live in `src/agent/` (pure TypeScript, so they reuse `shared/lib`): `context.ts` (names and
+  dates as spoken), `reads.ts`, `writes.ts`, `index.ts` (tool list, schemas, instructions). Vite bundles
+  them into `core.js`; `server.ts` only checks the key and speaks MCP. `contract.ts` is the shared types.
+- Each call is one `agent_snapshot` read of everything, plus one `agent_commit` for a write. Keep replies
+  small (the test caps them at 4,000 characters) and never make the model add up.
+- A tool throws `AgentError` with words the model can act on. Writes return a `Plan`: either `ask`
+  (deletes, until `confirm: true`) or a `commit` with its changes and reply.
+- `agent_commit` applies everything or nothing and logs each row before and after in `agent_changes`;
+  `undo_agent_change` restores only the fields that change touched and refuses if they were edited since.
+  Give a commit a `fingerprint` only when running it twice would count something twice.
+- Keys are made in Settings (`AgentSection`, through the data layer's `agentAccess`, null offline); only a
+  SHA-256 is stored. `show_income` off must hide income from every reply: check `ctx.incomeHidden`, and use
+  `ctx.allTransactions` only for checks.
+- A new field on a table also needs `put_user_row` (SQL) and `shared/data/rows.ts`.
 
 ### AI surfaces (cloud build, parked)
 

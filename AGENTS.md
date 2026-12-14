@@ -13,7 +13,8 @@ npm run typecheck             # tsc -b (src only)
 npm run typecheck:functions   # deno check of supabase/functions (via npx)
 npm test                      # vitest unit tests
 npm run test:e2e              # playwright on the offline build (first run: npx playwright install chromium)
-npm run build && npm run build:cloud   # dist/ (offline PWA) and dist-cloud/
+npm run build && npm run build:cloud   # dist/ (offline PWA) and dist-cloud/ (what vercel.json deploys)
+npm run agent:test            # voice agent server + migrations on an in-memory Postgres
 ```
 
 ## Gotchas
@@ -23,7 +24,8 @@ npm run build && npm run build:cloud   # dist/ (offline PWA) and dist-cloud/
 - Budget membership only via `resolveTransactionBudget` (`src/shared/lib/budgets.ts`).
 - Data-layer functions throw; never return `[]` on error. List reads use `fetchAllPages` (PostgREST 1000-row cap).
 - `AppContext` mutations never throw: they toast the error and resolve to `false`. Check the result before closing a form.
-- New DB field: migration + `src/shared/types/database.ts` (`npm run db:types`) + both mappers in `src/shared/data/cloud.ts` and `local.ts`.
+- New DB field: migration (including `put_user_row`) + `src/shared/types/database.ts` (`npm run db:types`) + `src/shared/data/rows.ts` and `local.ts`.
+- Voice agent: tools in `src/agent/`, bundled into `supabase/functions/pace-mcp/core.js` by `npm run agent:build` (git-ignored, never edit). Run `npm run agent:test` after touching either, or the migrations.
 - Schema changes go in a new file in `supabase/migrations/`; never edit an applied one.
 - CI is pinned to `ubuntu-24.04`: Playwright 1.60 can't install Chromium on 26.04. `e2e/safety.spec.ts` covers ways to lose data; extend it when touching backups or seeding.
 - Edge functions: pinned `npm:` imports; models named only in `supabase/functions/_shared/llm.ts` (defaults must stay free-tier). Deno rejects npm versions younger than 24 h.

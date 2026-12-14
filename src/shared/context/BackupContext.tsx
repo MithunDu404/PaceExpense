@@ -4,7 +4,7 @@ import { format, parseISO } from 'date-fns';
 import { useApp } from '@/shared/context/AppContext';
 import { useAuth } from '@/shared/context/AuthContext';
 import { useToday } from '@/shared/hooks/useToday';
-import { restoreIsAtomic, restoreUserData, saveBudget, saveCategory, saveGoal, saveSettings, saveTransaction } from '@/shared/data/db';
+import { restoreUserData, saveBudget, saveCategory, saveGoal, saveSettings, saveTransaction } from '@/shared/data/db';
 import { DEFAULT_CATEGORIES } from '@/shared/data/types';
 import { clampStartDay, periodShift, shiftPeriod } from '@/shared/lib/cycle';
 import {
@@ -373,7 +373,7 @@ export function BackupProvider({ children }: { children: ReactNode }) {
             return true;
         } catch (err) {
             await refreshData();
-            const partway = writing && (mode === 'merge' || !restoreIsAtomic);
+            const partway = writing && mode === 'merge';
             const what = mode === 'replace' ? 'Restore' : 'Import';
             addToast(
                 partway

@@ -12,6 +12,75 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      agent_changes: {
+        Row: {
+          agent: string
+          changes: Json
+          created_at: string
+          fingerprint: string | null
+          id: string
+          summary: string
+          tool: string
+          undone_at: string | null
+          user_id: string
+        }
+        Insert: {
+          agent: string
+          changes: Json
+          created_at?: string
+          fingerprint?: string | null
+          id?: string
+          summary: string
+          tool: string
+          undone_at?: string | null
+          user_id: string
+        }
+        Update: {
+          agent?: string
+          changes?: Json
+          created_at?: string
+          fingerprint?: string | null
+          id?: string
+          summary?: string
+          tool?: string
+          undone_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      agent_keys: {
+        Row: {
+          created_at: string
+          id: string
+          key_hash: string
+          last_used_at: string | null
+          name: string
+          show_income: boolean
+          timezone: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          key_hash: string
+          last_used_at?: string | null
+          name: string
+          show_income?: boolean
+          timezone?: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          key_hash?: string
+          last_used_at?: string | null
+          name?: string
+          show_income?: boolean
+          timezone?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       ai_usage: {
         Row: {
           calls: number
@@ -259,6 +328,14 @@ export type Database = {
           tx_count: number
           type: string
         }[]
+      }
+      restore_user_data: {
+        Args: { p_data: Json }
+        Returns: undefined
+      }
+      undo_agent_change: {
+        Args: { p_id?: string; p_user: string }
+        Returns: Json
       }
       reserve_ai_call: {
         Args: {

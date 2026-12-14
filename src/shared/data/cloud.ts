@@ -1,9 +1,9 @@
 import { supabase } from '@/shared/lib/supabase';
-import { roundMoney } from '@/shared/lib/money';
-import { clampStartDay } from '@/shared/lib/cycle';
-import type { Transaction, Category, Budget, AppSettings, Goal, TransactionType } from '@/shared/types';
-import type { Tables } from '@/shared/types/database';
-import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type DataLayer, type RestoreData } from '@/shared/data/types';
+import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
+import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type AgentAccess, type DataLayer, type RestoreData } from '@/shared/data/types';
+import {
+    fromBudget, fromCategory, fromGoal, fromSettings, fromTransaction, toBudget, toCategory, toGoal, toSettings, toTransaction,
+} from '@/shared/data/rows';
 
 export { DEFAULT_CATEGORIES };
 
@@ -89,33 +89,13 @@ async function seedUserData(userId: string): Promise<void> {
     if (!existingSettings) {
         const { error } = await supabase.from('settings').insert({
             user_id: userId,
-            currency: DEFAULT_SETTINGS.currency,
-            currency_symbol: DEFAULT_SETTINGS.currencySymbol,
-            monthly_income_goal: DEFAULT_SETTINGS.monthlyIncomeGoal,
-            income_pin_enabled: DEFAULT_SETTINGS.incomePinEnabled,
-            income_pin_hash: DEFAULT_SETTINGS.incomePinHash,
-            cycle_start_day: DEFAULT_SETTINGS.cycleStartDay,
+            ...fromSettings(DEFAULT_SETTINGS),
         });
         check('Seeding default settings', error);
     }
 }
 
 // ─── Transactions ──────────────────────────────────────────────────────────
-function toTransaction(row: Tables<'transactions'>): Transaction {
-    return {
-        id: row.id,
-        amount: row.amount,
-        type: row.type as TransactionType,
-        categoryId: row.category_id,
-        description: row.description,
-        date: row.date,
-        notes: row.notes ?? undefined,
-        tags: row.tags ?? undefined,
-        budgetId: row.budget_id ?? undefined,
-        currency: row.currency ?? undefined,
-    };
-}
-
 export async function getTransactions(userId: string): Promise<Transaction[]> {
     const rows = await fetchAllPages('Loading transactions', (from, to) =>
         supabase
@@ -131,19 +111,7 @@ export async function getTransactions(userId: string): Promise<Transaction[]> {
 }
 
 export async function saveTransaction(userId: string, transaction: Transaction): Promise<void> {
-    const { error } = await supabase.from('transactions').upsert({
-        id: transaction.id,
-        user_id: userId,
-        amount: roundMoney(transaction.amount),
-        type: transaction.type,
-        category_id: transaction.categoryId,
-        description: transaction.description,
-        date: transaction.date,
-        notes: transaction.notes ?? null,
-        tags: transaction.tags ?? null,
-        budget_id: transaction.budgetId ?? null,
-        currency: transaction.currency ?? null,
-    });
+    const { error } = await supabase.from('transactions').upsert({ user_id: userId, ...fromTransaction(transaction) });
     check('Saving transaction', error);
 }
 
@@ -167,24 +135,11 @@ export async function getCategories(userId: string): Promise<Category[]> {
             .order('id', { ascending: true })
             .range(from, to),
     );
-    return rows.map(row => ({
-        id: row.id,
-        name: row.name,
-        icon: row.icon,
-        color: row.color,
-        type: row.type as Category['type'],
-    }));
+    return rows.map(toCategory);
 }
 
 export async function saveCategory(userId: string, category: Category): Promise<void> {
-    const { error } = await supabase.from('categories').upsert({
-        id: category.id,
-        user_id: userId,
-        name: category.name,
-        icon: category.icon,
-        color: category.color,
-        type: category.type,
-    });
+    const { error } = await supabase.from('categories').upsert({ user_id: userId, ...fromCategory(category) });
     check('Saving category', error);
 }
 
@@ -211,30 +166,11 @@ export async function getBudgets(userId: string): Promise<Budget[]> {
             .order('id', { ascending: true })
             .range(from, to),
     );
-    return rows.map(row => ({
-        id: row.id,
-        name: row.name ?? '',
-        categoryIds: row.category_ids ?? [],
-        amount: row.amount,
-        month: row.month ?? '',
-        timelineType: (row.timeline_type as Budget['timelineType']) ?? 'monthly',
-        startDate: row.start_date ?? undefined,
-        endDate: row.end_date ?? undefined,
-    }));
+    return rows.map(toBudget);
 }
 
 export async function saveBudget(userId: string, budget: Budget): Promise<void> {
-    const { error } = await supabase.from('budgets').upsert({
-        id: budget.id,
-        user_id: userId,
-        name: budget.name,
-        category_ids: budget.categoryIds,
-        amount: roundMoney(budget.amount),
-        month: budget.month,
-        timeline_type: budget.timelineType,
-        start_date: budget.startDate ?? null,
-        end_date: budget.endDate ?? null,
-    });
+    const { error } = await supabase.from('budgets').upsert({ user_id: userId, ...fromBudget(budget) });
     check('Saving budget', error);
 }
 
@@ -256,29 +192,11 @@ export async function getSettings(userId: string): Promise<AppSettings> {
         .maybeSingle();
     check('Loading settings', error);
 
-    if (!data) return DEFAULT_SETTINGS;
-    return {
-        currency: data.currency,
-        currencySymbol: data.currency_symbol,
-        theme: 'dark',
-        monthlyIncomeGoal: data.monthly_income_goal,
-        incomePinEnabled: data.income_pin_enabled ?? false,
-        incomePinHash: data.income_pin_hash ?? null,
-        cycleStartDay: data.cycle_start_day,
-    };
+    return data ? toSettings(data) : DEFAULT_SETTINGS;
 }
 
 export async function saveSettings(userId: string, settings: AppSettings): Promise<void> {
-    const { error } = await supabase.from('settings').upsert({
-        user_id: userId,
-        currency: settings.currency,
-        currency_symbol: settings.currencySymbol,
-        monthly_income_goal: roundMoney(settings.monthlyIncomeGoal),
-        income_pin_enabled: settings.incomePinEnabled,
-        income_pin_hash: settings.incomePinHash,
-        cycle_start_day: clampStartDay(settings.cycleStartDay),
-        updated_at: new Date().toISOString(),
-    });
+    const { error } = await supabase.from('settings').upsert({ user_id: userId, ...fromSettings(settings), updated_at: new Date().toISOString() });
     check('Saving settings', error);
 }
 
@@ -293,31 +211,11 @@ export async function getGoals(userId: string): Promise<Goal[]> {
             .order('id', { ascending: true })
             .range(from, to),
     );
-    return rows.map(row => ({
-        id: row.id,
-        name: row.name,
-        targetAmount: row.target_amount,
-        currentAmount: row.current_amount ?? 0,
-        deadline: row.deadline,
-        categoryId: row.category_id ?? undefined,
-        status: (row.status as Goal['status']) ?? 'active',
-        createdAt: row.created_at ?? '',
-        updatedAt: row.updated_at ?? '',
-    }));
+    return rows.map(toGoal);
 }
 
 export async function saveGoal(userId: string, goal: Goal): Promise<void> {
-    const { error } = await supabase.from('goals').upsert({
-        id: goal.id,
-        user_id: userId,
-        name: goal.name,
-        target_amount: roundMoney(goal.targetAmount),
-        current_amount: roundMoney(goal.currentAmount),
-        deadline: goal.deadline,
-        category_id: goal.categoryId ?? null,
-        status: goal.status,
-        updated_at: new Date().toISOString(),
-    });
+    const { error } = await supabase.from('goals').upsert({ user_id: userId, ...fromGoal(goal) });
     check('Saving goal', error);
 }
 
@@ -350,19 +248,98 @@ export async function clearAllCategories(userId: string): Promise<void> {
     check('Clearing categories', error);
 }
 
-export const restoreIsAtomic = false;
-
-// Not atomic over the network: rows go in one at a time, in order, so budgets
-// keep their creation order. The caller snapshots first.
-export async function restoreUserData(userId: string, data: RestoreData): Promise<void> {
-    await clearAllUserData(userId);
-    await clearAllCategories(userId);
-    for (const c of data.categories) await saveCategory(userId, c);
-    for (const b of data.budgets) await saveBudget(userId, b);
-    for (const t of data.transactions) await saveTransaction(userId, t);
-    for (const g of data.goals) await saveGoal(userId, g);
-    await saveSettings(userId, data.settings);
+// Newest first, as the app lists them, so entries of one day keep their order.
+export async function restoreUserData(_userId: string, data: RestoreData): Promise<void> {
+    const base = Date.now() - 1000 * 60 * 60 * 24;
+    const stamp = (i: number) => new Date(base + i).toISOString();
+    const n = data.transactions.length;
+    const budgetIds = new Set(data.budgets.map(b => b.id));
+    const categoryIds = new Set(data.categories.map(c => c.id));
+    const { error } = await supabase.rpc('restore_user_data', {
+        p_data: {
+            categories: data.categories.map((c, i) => ({ ...fromCategory(c), created_at: stamp(i) })),
+            budgets: data.budgets.map((b, i) => ({ ...fromBudget(b), created_at: stamp(i) })),
+            transactions: data.transactions.map((t, i) => ({
+                ...fromTransaction(t), budget_id: t.budgetId && budgetIds.has(t.budgetId) ? t.budgetId : null, created_at: stamp(n - i),
+            })),
+            goals: data.goals.map((g, i) => ({
+                ...fromGoal(g), category_id: g.categoryId && categoryIds.has(g.categoryId) ? g.categoryId : null,
+                created_at: g.createdAt || stamp(i), updated_at: g.updatedAt || stamp(i),
+            })),
+            settings: [fromSettings(data.settings)],
+        },
+    });
+    check('Restoring', error);
 }
+
+// ─── Changes made elsewhere ───────────────────────────────────────────────
+/** Calls back when the voice agent changes something, and whenever the app
+ * comes back into view, since another device may have changed things too. */
+export function watchChanges(userId: string, onChange: () => void): () => void {
+    const channel = supabase
+        .channel(`agent-changes-${userId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'agent_changes', filter: `user_id=eq.${userId}` }, onChange)
+        .subscribe();
+    const onVisible = () => {
+        if (document.visibilityState === 'visible') onChange();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+        document.removeEventListener('visibilitychange', onVisible);
+        void supabase.removeChannel(channel);
+    };
+}
+
+// ─── Voice agent ──────────────────────────────────────────────────────────
+async function sha256(text: string): Promise<string> {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+const region = import.meta.env.VITE_SUPABASE_REGION as string | undefined;
+
+export const agentAccess: AgentAccess | null = {
+    url: `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/pace-mcp${region ? `?forceFunctionRegion=${region}` : ''}`,
+
+    async listKeys() {
+        const { data, error } = await supabase.from('agent_keys').select('id, name, show_income, created_at, last_used_at').order('created_at');
+        check('Loading agent keys', error);
+        return (data ?? []).map(k => ({ id: k.id, name: k.name, showIncome: k.show_income, createdAt: k.created_at, lastUsedAt: k.last_used_at }));
+    },
+
+    async createKey(name) {
+        const secret = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+        const key = `pace_${secret}`;
+        const { error } = await supabase.from('agent_keys').insert({
+            name, key_hash: await sha256(key), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        });
+        check('Creating the key', error);
+        return key;
+    },
+
+    async setShowIncome(id, showIncome) {
+        const { error } = await supabase.from('agent_keys').update({ show_income: showIncome }).eq('id', id);
+        check('Saving', error);
+    },
+
+    async removeKey(id) {
+        const { error } = await supabase.from('agent_keys').delete().eq('id', id);
+        check('Removing the key', error);
+    },
+
+    async listChanges() {
+        const { data, error } = await supabase.from('agent_changes').select('id, agent, summary, created_at, undone_at')
+            .order('created_at', { ascending: false }).limit(20);
+        check('Loading agent activity', error);
+        return (data ?? []).map(c => ({ id: c.id, agent: c.agent, summary: c.summary, at: c.created_at, undone: c.undone_at !== null }));
+    },
+
+    async undoChange(userId, id) {
+        const { data, error } = await supabase.rpc('undo_agent_change', { p_user: userId, p_id: id });
+        check('Undoing', error);
+        return (data as { status: 'ok' | 'changed' | 'in_use' | 'nothing' }).status;
+    },
+};
 
 const _dataLayerCheck: DataLayer = {
     initializeUserData,
@@ -383,7 +360,8 @@ const _dataLayerCheck: DataLayer = {
     saveCycleStart,
     clearAllUserData,
     clearAllCategories,
-    restoreIsAtomic,
     restoreUserData,
+    watchChanges,
+    agentAccess,
 };
 void _dataLayerCheck;

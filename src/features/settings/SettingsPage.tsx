@@ -5,7 +5,7 @@ import { useAuth } from '@/shared/context/AuthContext';
 import { useTheme, type ThemePreference } from '@/shared/context/ThemeContext';
 import { useBackup } from '@/shared/context/BackupContext';
 import type { AppSettings } from '@/shared/types';
-import { clearAllUserData, clearAllCategories, initializeUserData } from '@/shared/data/db';
+import { agentAccess, clearAllUserData, clearAllCategories, initializeUserData } from '@/shared/data/db';
 import { hashPin } from '@/shared/lib/security';
 import { CURRENCIES } from '@/shared/lib/currency';
 import { FEATURES } from '@/shared/lib/mode';
@@ -18,6 +18,7 @@ import { OfflineAppCard } from '@/features/settings/OfflineAppCard';
 import { CycleStartPicker } from '@/features/settings/CycleStartPicker';
 import { BackupSection } from '@/features/settings/BackupSection';
 import { AiSection } from '@/features/settings/AiSection';
+import { AgentSection } from '@/features/settings/AgentSection';
 
 function SettingsSection({ title, description, tone, children }: { title: string; description: string; tone?: 'danger'; children: React.ReactNode }) {
     return (
@@ -251,6 +252,12 @@ export function SettingsPage() {
             <SettingsSection title="AI" description="Bring your own keys. Pace calls OpenRouter and Deepgram straight from this device.">
                 <AiSection />
             </SettingsSection>
+
+            {agentAccess && (
+                <SettingsSection title="Voice agent" description="Let Claude or another voice agent answer from your data and add or change things for you. Every change is listed here and can be undone.">
+                    <AgentSection agent={agentAccess} />
+                </SettingsSection>
+            )}
 
             <SettingsSection
                 title="Backups"

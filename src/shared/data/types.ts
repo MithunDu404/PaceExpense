@@ -36,6 +36,34 @@ export interface RestoreData {
     settings: AppSettings;
 }
 
+export interface AgentKey {
+    id: string;
+    name: string;
+    showIncome: boolean;
+    createdAt: string;
+    lastUsedAt: string | null;
+}
+
+export interface AgentChange {
+    id: string;
+    agent: string;
+    summary: string;
+    at: string;
+    undone: boolean;
+}
+
+export interface AgentAccess {
+    /** Where an agent connects. */
+    url: string;
+    listKeys(): Promise<AgentKey[]>;
+    /** Returns the key itself, which is never shown again: only its hash is stored. */
+    createKey(name: string): Promise<string>;
+    setShowIncome(id: string, showIncome: boolean): Promise<void>;
+    removeKey(id: string): Promise<void>;
+    listChanges(): Promise<AgentChange[]>;
+    undoChange(userId: string, id: string): Promise<'ok' | 'changed' | 'in_use' | 'nothing'>;
+}
+
 export interface DataLayer {
     initializeUserData(userId: string): Promise<void>;
     getTransactions(userId: string): Promise<Transaction[]>;
@@ -56,8 +84,10 @@ export interface DataLayer {
     saveCycleStart(userId: string, settings: AppSettings, budgets: Budget[]): Promise<void>;
     clearAllUserData(userId: string): Promise<void>;
     clearAllCategories(userId: string): Promise<void>;
-    /** Whether a failed restoreUserData leaves the old data as it was. */
-    restoreIsAtomic: boolean;
-    /** Replaces everything the user has with this data, keeping its ids. */
+    /** Replaces everything the user has with this data, keeping its ids. All or nothing. */
     restoreUserData(userId: string, data: RestoreData): Promise<void>;
+    /** Calls back when something outside this tab may have changed the data. Returns how to stop. */
+    watchChanges(userId: string, onChange: () => void): () => void;
+    /** Keys and activity of outside agents; null where none can reach the data. */
+    agentAccess: AgentAccess | null;
 }
