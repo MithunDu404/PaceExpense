@@ -1,13 +1,9 @@
 import { Suspense } from 'react';
-import { Navigate, Outlet, lazyRouteComponent, useRouterState } from '@tanstack/react-router';
+import { Navigate, Outlet, useRouterState } from '@tanstack/react-router';
 import { Layout } from '@/app/Layout';
+import { DashboardPage, PlansPage } from '@/app/pages';
 import { pageFromPath, useGoToPage } from '@/app/paths';
 import { PageSkeleton } from '@/shared/ui/Skeleton';
-
-// Lazy so TanStack Table (pulled in by these pages) never loads before the
-// login screen paints.
-const DashboardPage = lazyRouteComponent(() => import('@/features/dashboard/DashboardPage'), 'DashboardPage');
-const PlansPage = lazyRouteComponent(() => import('@/features/plans/PlansPage'), 'PlansPage');
 
 export function RootLayout() {
     const pathname = useRouterState({ select: state => state.location.pathname });

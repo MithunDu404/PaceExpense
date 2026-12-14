@@ -21,7 +21,7 @@
     "db:push": "supabase db push",
     "db:types": "supabase gen types typescript --linked --schema public > src/shared/types/database.ts",
     "functions:deploy": "supabase functions deploy finance-chat capture-parse --use-api",
-    "agent:build": "vite build --config vite.agent.config.ts --logLevel warn",
+    "agent:build": "vite build --config vite.agent.config.ts --logLevel warn && cd supabase/functions/pace-mcp && npx -y deno@2.9.9 bundle --quiet --no-lock --node-modules-dir=none --minify --platform deno -o server.js server.ts",
     "agent:test": "npm run agent:build && npx -y deno@2.9.9 test --no-lock --node-modules-dir=none --no-check -A supabase/tests/agent.test.ts",
     "agent:deploy": "npm run agent:build && supabase functions deploy pace-mcp --no-verify-jwt --use-api"
   },
@@ -31,7 +31,6 @@
     "@supabase/supabase-js": "^2.97.0",
     "@tanstack/react-query": "^5.90.21",
     "@tanstack/react-router": "^1.171.0",
-    "@tanstack/react-table": "^8.21.3",
     "date-fns": "^4.1.0",
     "dexie": "^4.4.5",
     "lucide-react": "^0.575.0",

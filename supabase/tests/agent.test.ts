@@ -4,7 +4,10 @@
 import { PGlite } from 'npm:@electric-sql/pglite@0.6.2';
 import assert from 'node:assert/strict';
 import { agent } from '../functions/pace-mcp/core.js';
-import { createHandler, type Rpc } from '../functions/pace-mcp/server.ts';
+// The built server, which is what gets deployed.
+// @ts-types="../functions/pace-mcp/server.ts"
+import { createHandler } from '../functions/pace-mcp/server.js';
+import type { Rpc } from '../functions/pace-mcp/server.ts';
 
 // Monday 14 December 2026, 01:30 in India: still the 13th in UTC.
 const NOW = new Date('2026-12-13T20:00:00Z');
@@ -71,7 +74,8 @@ async function setup() {
       return rows[0].r;
     });
   };
-  const handler = createHandler(agent, rpc, () => NOW);
+  const reading: Promise<unknown>[] = [];
+  const handler = createHandler(agent, rpc, { now: () => NOW, later: (work) => reading.push(work) });
 
   const send = (method: string, params: unknown, headers: Record<string, string> = { authorization: `Bearer ${KEY}` }) =>
     handler(new Request('https://x.test/functions/v1/pace-mcp', {
@@ -84,19 +88,29 @@ async function setup() {
     const line = body.split('\n').find((l) => l.startsWith('data:'));
     return JSON.parse(line ? line.slice(5) : body);
   };
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const call = async (name: string, args: unknown = {}): Promise<any> => {
+  const ask = async (name: string, args: unknown = {}) => {
     const { result, error } = await read(await send('tools/call', { name, arguments: args }));
     if (error) throw new Error(JSON.stringify(error));
-    const text = result.content[0].text;
-    return result.isError ? { error: text } : JSON.parse(text);
+    return result;
   };
+  /** What the model reads. */
+  const call = async (name: string, args: unknown = {}): Promise<string> => {
+    const result = await ask(name, args);
+    if (result.isError) throw new Error(`refused: ${result.content[0].text}`);
+    return result.content[0].text;
+  };
+  const refusal = async (name: string, args: unknown = {}): Promise<string> => {
+    const result = await ask(name, args);
+    assert.ok(result.isError, `${name} should be refused`);
+    return result.content[0].text;
+  };
+  const idOf = async (text: string) => (await call('search_entries', { text, limit: 1 })).match(/^[0-9a-f]{8}/m)![0];
   const asMe = <T>(sql: string, params: unknown[] = []) =>
     db.transaction(async (tx) => {
       await tx.exec(`set local role authenticated; set local "request.jwt.claim.sub" = '${ME}'`);
       return (await tx.query<T>(sql, params)).rows;
     });
-  return { db, send, read, call, asMe, rpcCalls: () => calls };
+  return { db, send, read, ask, call, refusal, idOf, asMe, rpcCalls: () => calls, settled: () => Promise.all(reading) };
 }
 
 Deno.test('connects, lists its tools, and refuses a wrong or missing key', async () => {
@@ -113,27 +127,54 @@ Deno.test('connects, lists its tools, and refuses a wrong or missing key', async
   assert.equal((await send('tools/call', { name: 'get_overview', arguments: {} }, { authorization: 'Bearer pace_wrong' })).status, 401);
 });
 
+Deno.test('shows what was saved on a card, at no cost to the model', async () => {
+  const { send, read, ask, refusal } = await setup();
+  const { result: { tools } } = await read(await send('tools/list', {}));
+  const metaOf = (name: string) => tools.find((t: { name: string }) => t.name === name)._meta?.ui;
+  const uri = metaOf('add_entries').resourceUri;
+  assert.equal(metaOf('update_entries').resourceUri, uri);
+  assert.deepEqual(metaOf('entry_card'), { visibility: ['app'] });
+  assert.equal(metaOf('get_overview'), undefined);
+  const { result: page } = await read(await send('resources/read', { uri }));
+  assert.equal(page.contents[0].mimeType, 'text/html;profile=mcp-app');
+  assert.match(page.contents[0].text, /^<!DOCTYPE html>/);
+
+  const added = await ask('add_entries', { entries: [{ amount: 90, description: 'Chai', kind: 'food' }] });
+  assert.equal(added.structuredContent, undefined, 'some clients hand structuredContent to the model');
+  const [entry] = added._meta.card.entries;
+  assert.deepEqual([entry.shown, entry.category, entry.day], ['₹90', 'Food & Dining', 'today']);
+  assert.ok(!added.content[0].text.includes('Salary'));
+
+  // What the card's own buttons do: edit, look again, delete, put back.
+  await ask('update_entries', { ids: [entry.id], amount: 95, date: '2026-12-13' });
+  const card = async () => (await ask('entry_card', { ids: [entry.id] })).structuredContent.entries;
+  assert.deepEqual((await card()).map((e: typeof entry) => [e.amount, e.day]), [[95, 'yesterday']]);
+  const gone = await ask('delete', { what: 'entries', ids: [entry.id], confirm: true });
+  assert.deepEqual(await card(), []);
+  await ask('undo', { change: gone._meta.change });
+  assert.equal((await card())[0].amount, 95);
+  assert.match(await refusal('add_entries', { entries: [{ amount: 'ten', description: 'Chai' }] }), /don't fit/);
+});
+
 Deno.test('overview: exact figures, the user’s own date, nobody else’s data', async () => {
   const { call } = await setup();
   const o = await call('get_overview');
-  assert.equal(o.today, '2026-12-14, Monday');
-  assert.equal(o.spent, 570.5);
-  assert.equal(o.income, 60000);
-  assert.equal(o.kept, 59429.5);
-  assert.equal(o.budgets[0].left, 5549.5);
-  assert.ok(!JSON.stringify(o).includes('Not mine'));
+  assert.match(o, /^today: 2026-12-14, Monday$/m);
+  assert.match(o, /^spent: 570.5$/m);
+  assert.match(o, /^income: 60000$/m);
+  assert.match(o, /^kept: 59429.5$/m);
+  assert.match(o, /^Food \| 6000 \| 450.5 \| 5549.5/m);
+  assert.ok(!o.includes('Not mine'));
 });
 
 Deno.test('adds an entry, ignores the retry, and undoes it', async () => {
-  const { call, asMe } = await setup();
+  const { call, refusal, asMe } = await setup();
   const args = { entries: [{ amount: 200, description: 'Swiggy snacks' }, { amount: 80, description: 'auto to office', date: 'yesterday' }] };
   const added = await call('add_entries', args);
-  assert.equal(added.entries.length, 2);
-  assert.match(added.done, /₹200 Swiggy snacks \(Food & Dining, today\), ₹80 auto to office \(Transport, yesterday\)/);
-  assert.deepEqual(added.budgets, ['Food budget: ₹5,349.50 left of ₹6,000']);
+  assert.match(added, /^added: ₹200 Swiggy snacks \[\w{8}\] \(Food & Dining, today\); ₹80 auto to office \[\w{8}\] \(Transport, yesterday\)\nbudgets: Food budget: ₹5,349.50 left of ₹6,000$/);
 
   const again = await call('add_entries', args);
-  assert.match(again.alreadySaved, /Swiggy snacks/);
+  assert.match(again, /^alreadySaved: .*Swiggy snacks/);
   const rows = await asMe<{ n: number }>(`select count(*)::int as n from transactions where date >= '2026-12-13'`);
   assert.equal(rows[0].n, 2);
 
@@ -143,30 +184,26 @@ Deno.test('adds an entry, ignores the retry, and undoes it', async () => {
   await call('undo');
   await call('undo');
   assert.equal((await asMe<{ n: number }>(`select count(*)::int as n from transactions where date >= '2026-12-13'`))[0].n, 0);
-  assert.match((await call('undo')).error, /nothing to undo/);
+  assert.match(await refusal('undo'), /nothing to undo/);
 });
 
 Deno.test('two copies of one request sent together save once', async () => {
   const { call, asMe } = await setup();
   const args = { entries: [{ amount: 75, description: 'Chai' }] };
   const both = await Promise.all([call('add_entries', args), call('add_entries', args)]);
-  assert.equal(both.filter((r) => r.done).length, 1);
+  assert.equal(both.filter((r) => r.startsWith('added')).length, 1);
   assert.equal((await asMe<{ n: number }>(`select count(*)::int as n from transactions where amount = 75`))[0].n, 1);
 });
 
-Deno.test('changes, deletes after a yes, and puts both back', async () => {
-  const { call, asMe } = await setup();
-  const found = await call('search_entries', { text: 'uber' });
-  const id = found.items[0].id;
+Deno.test('changes, deletes, and puts both back', async () => {
+  const { call, idOf, asMe } = await setup();
+  const id = await idOf('uber');
   await call('update_entries', { ids: [id], amount: 150, category: 'food' });
   const [after] = await asMe<{ amount: string; category_id: string }>(`select amount, category_id from transactions where description = 'Uber'`);
   assert.equal(Number(after.amount), 150);
   assert.equal(after.category_id, CATS.food);
 
-  const ask = await call('delete_entries', { ids: [id] });
-  assert.match(ask.needsConfirmation, /₹150 Uber/);
-  assert.equal((await asMe(`select 1 from transactions where description = 'Uber'`)).length, 1);
-  await call('delete_entries', { ids: [id], confirm: true });
+  assert.match(await call('delete', { what: 'entries', ids: [id] }), /^done: Deleted ₹150 Uber/);
   assert.equal((await asMe(`select 1 from transactions where description = 'Uber'`)).length, 0);
 
   await call('undo');
@@ -177,31 +214,30 @@ Deno.test('changes, deletes after a yes, and puts both back', async () => {
 });
 
 Deno.test('undo keeps later edits to other fields and refuses when its own field changed', async () => {
-  const { call, asMe } = await setup();
-  const id = (await call('search_entries', { text: 'uber' })).items[0].id;
+  const { call, refusal, idOf, asMe } = await setup();
+  const id = await idOf('uber');
   await call('update_entries', { ids: [id], amount: 150 });
   await asMe(`update transactions set notes = 'edited in the app' where description = 'Uber'`);
-  assert.match((await call('undo')).undone, /Uber/);
+  assert.match(await call('undo'), /^undone: .*Uber/);
   const [row] = await asMe<{ amount: string; notes: string }>(`select amount, notes from transactions where description = 'Uber'`);
   assert.equal(Number(row.amount), 120);
   assert.equal(row.notes, 'edited in the app');
 
   await call('update_entries', { ids: [id], amount: 175 });
   await asMe(`update transactions set amount = 180 where description = 'Uber'`);
-  assert.match((await call('undo')).error, /edited since/);
+  assert.match(await refusal('undo'), /edited since/);
   assert.equal(Number((await asMe<{ amount: string }>(`select amount from transactions where description = 'Uber'`))[0].amount), 180);
 });
 
 Deno.test('budgets: make, change, remove with a pinned entry, undo', async () => {
-  const { call, asMe } = await setup();
+  const { call, idOf, asMe } = await setup();
   const made = await call('save_budgets', { budgets: [{ name: 'Transport', amount: 2000 }, { name: 'food', amount: 7000 }] });
-  assert.match(made.done, /New budget Transport: ₹2,000 for December 2026, Changed budget Food: ₹7,000/);
-  const id = (await call('search_entries', { text: 'uber' })).items[0].id;
-  await call('update_entries', { ids: [id], budget: 'food' });
-  assert.equal((await call('get_budgets')).budgets.find((b: { name: string }) => b.name === 'Food').spent, 570.5);
+  assert.match(made, /New budget Transport: ₹2,000 for December 2026, Changed budget Food: ₹7,000/);
+  await call('update_entries', { ids: [await idOf('uber')], budget: 'food' });
+  assert.match(await call('get_budgets'), /^Food \| 7000 \| 570.5 /m);
 
-  assert.ok((await call('delete_budget', { name: 'food' })).needsConfirmation);
-  await call('delete_budget', { name: 'food', confirm: true });
+  assert.match(await call('delete', { what: 'budget', name: 'food' }), /^confirm: /);
+  await call('delete', { what: 'budget', name: 'food', confirm: true });
   assert.equal((await asMe(`select 1 from budgets where name = 'Food'`)).length, 0);
   await call('undo');
   const [uber] = await asMe<{ budget_id: string }>(`select budget_id from transactions where description = 'Uber'`);
@@ -209,13 +245,13 @@ Deno.test('budgets: make, change, remove with a pinned entry, undo', async () =>
 });
 
 Deno.test('goals: start, add money once, finish, delete, undo', async () => {
-  const { call, asMe } = await setup();
+  const { call, refusal, asMe } = await setup();
   await call('save_goal', { name: 'Goa trip', target: 20000, deadline: '2027-06-01' });
   await call('save_goal', { name: 'goa', addAmount: 5000 });
-  assert.ok((await call('save_goal', { name: 'goa', addAmount: 5000 })).alreadySaved);
-  assert.match((await call('save_goal', { name: 'goa', addAmount: -6000 })).error, /Only ₹5,000/);
-  assert.equal((await call('save_goal', { name: 'goa', addAmount: 15000 })).goal.status, 'reached');
-  await call('delete_goal', { name: 'goa', confirm: true });
+  assert.match(await call('save_goal', { name: 'goa', addAmount: 5000 }), /^alreadySaved/);
+  assert.match(await refusal('save_goal', { name: 'goa', addAmount: -6000 }), /Only ₹5,000/);
+  assert.match(await call('save_goal', { name: 'goa', addAmount: 15000 }), /status reached/);
+  await call('delete', { what: 'goal', name: 'goa', confirm: true });
   await call('undo');
   const [g] = await asMe<{ current_amount: string; status: string }>(`select current_amount, status from goals`);
   assert.equal(Number(g.current_amount), 20000);
@@ -223,9 +259,9 @@ Deno.test('goals: start, add money once, finish, delete, undo', async () => {
 });
 
 Deno.test('categories: delete moves entries and budgets, undo brings all of it back', async () => {
-  const { call, asMe } = await setup();
-  assert.match((await call('delete_category', { name: 'food' })).error, /2 entries/);
-  await call('delete_category', { name: 'food', moveTo: 'other', confirm: true });
+  const { call, refusal, asMe } = await setup();
+  assert.match(await refusal('delete', { what: 'category', name: 'food' }), /2 entries/);
+  await call('delete', { what: 'category', name: 'food', moveTo: 'other', confirm: true });
   assert.equal((await asMe(`select 1 from transactions where category_id = '${CATS.food}'`)).length, 0);
   assert.deepEqual((await asMe<{ category_ids: string[] }>(`select category_ids from budgets`))[0].category_ids, [CATS.other]);
   await call('undo');
@@ -234,8 +270,8 @@ Deno.test('categories: delete moves entries and budgets, undo brings all of it b
 
   await call('save_category', { name: 'Pets' });
   await call('add_entries', { entries: [{ amount: 500, description: 'Vet', category: 'pets' }] });
-  const pets = (await call('recent_changes')).changes.find((c: { what: string }) => c.what.includes('New category'));
-  assert.match((await call('undo', { change: pets.id })).error, /now use that category/);
+  const pets = (await call('recent_changes')).match(/^(\S+) \| New category Pets/m)![1];
+  assert.match(await refusal('undo', { change: pets }), /now use that category/);
 });
 
 Deno.test('month start moves this month’s budgets with it, keeps the PIN, and can be undone', async () => {
@@ -249,15 +285,15 @@ Deno.test('month start moves this month’s budgets with it, keeps the PIN, and 
 });
 
 Deno.test('income switched off hides it everywhere', async () => {
-  const { db, call } = await setup();
+  const { db, call, refusal } = await setup();
   await call('add_entries', { entries: [{ amount: 7777, description: 'Salary bonus', type: 'income' }] });
   await db.exec(`update agent_keys set show_income = false`);
   for (const [name, args] of [['get_overview', {}], ['search_entries', { text: 'salary' }], ['compare_periods', {}], ['get_budgets', {}], ['recent_changes', {}]] as const) {
-    const text = JSON.stringify(await call(name, args));
+    const text = await call(name, args);
     assert.ok(!/60000|67777|7777|50000/.test(text), `${name}: ${text}`);
   }
-  assert.match((await call('search_entries', { type: 'income' })).error, /turned income off/);
-  assert.match((await call('undo')).error, /nothing to undo/);
+  assert.match(await refusal('search_entries', { type: 'income' }), /turned income off/);
+  assert.match(await refusal('undo'), /nothing to undo/);
 });
 
 Deno.test('a bad change in a batch saves nothing', async () => {
@@ -304,16 +340,18 @@ Deno.test('restore replaces everything, or changes nothing', async () => {
 });
 
 Deno.test('stays quick and short with 5,000 entries', async () => {
-  const { db, call, rpcCalls } = await setup();
+  const { db, call, rpcCalls, settled } = await setup();
   await db.exec(`insert into transactions (user_id, amount, type, category_id, description, date)
     select '${ME}', 50 + i % 900, 'expense', case when i % 2 = 0 then '${CATS.food}' else '${CATS.transport}' end::uuid, 'Shop ' || i % 150, date '2026-12-14' - i / 5
     from generate_series(1, 5000) i`);
   for (const [name, args] of [['get_overview', {}], ['search_entries', { text: 'shop 12', period: 'this_year' }], ['compare_periods', {}], ['get_budgets', {}], ['add_entries', { entries: [{ amount: 12, description: 'Shop 3' }] }]] as const) {
+    await settled();
     const from = rpcCalls();
     const started = performance.now();
-    const text = JSON.stringify(await call(name, args));
+    const text = await call(name, args);
     console.log(`${name}: ${Math.round(performance.now() - started)}ms, ${text.length} characters, ${rpcCalls() - from} database calls`);
-    assert.ok(text.length < 4000, `${name} reply is ${text.length} characters`);
+    assert.ok(text.length < 1500, `${name} reply is ${text.length} characters`);
+    assert.ok(rpcCalls() - from <= (name === 'add_entries' ? 3 : 1), `${name} takes ${rpcCalls() - from} database calls`);
   }
 });
 
@@ -346,4 +384,57 @@ Deno.test('a new month start saves with the budgets it moves, or not at all', as
   assert.deepEqual(await now(), { cycle_start_day: 1, month: '2026-12' });
   await save({ ...b, month: '2026-11' });
   assert.deepEqual(await now(), { cycle_start_day: 25, month: '2026-11' });
+});
+
+Deno.test('sees a change made in the app at once, and only re-reads after one', async () => {
+  const { db, call, asMe, settled } = await setup();
+  const known = async () => Number((await db.query<{ r: string }>(`select revision as r from data_revisions where user_id = '${ME}'`)).rows[0].r);
+  const size = async (revision: number | null) =>
+    JSON.stringify((await db.query<{ r: unknown }>(`select user_data('${ME}', $1) as r`, [revision])).rows[0].r).length;
+
+  const spent = async () => Number((await call('get_overview')).match(/^spent: (.+)$/m)![1]);
+  assert.equal(await spent(), 570.5);
+  await settled();
+  const before = await known();
+  assert.equal(await size(before), JSON.stringify({ revision: before }).length);
+
+  await asMe(`update transactions set amount = 100 where description = 'Uber'`);
+  assert.equal(await spent(), 550.5);
+  await asMe(`delete from transactions where description = 'Uber'`);
+  assert.equal(await spent(), 450.5);
+  await asMe(`update budgets set amount = 7000`);
+  assert.match(await call('get_overview'), /^Food \| 7000 /m);
+  await asMe(`update settings set cycle_start_day = 5`);
+  assert.match(await call('get_overview'), /^month: .*5 Dec/m);
+  assert.ok((await known()) >= before + 4);
+  await call('get_overview');
+  assert.equal(await size(null) > 500, true);
+});
+
+Deno.test('a key stops working the moment it is removed, or its income is switched off', async () => {
+  const { call, send, asMe } = await setup();
+  assert.match(await call('get_overview'), /^income: 60000$/m);
+  await asMe(`update agent_keys set show_income = false`);
+  assert.match(await call('get_overview'), /^income: hidden by the user$/m);
+  await asMe(`delete from agent_keys`);
+  assert.equal((await send('tools/call', { name: 'get_overview', arguments: {} })).status, 401);
+  assert.equal((await send('tools/list', {})).status, 401);
+});
+
+Deno.test('the app reads its own data in one request, and nobody else’s', async () => {
+  const { db, asMe } = await setup();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [{ d }] = await asMe<{ d: any }>('select my_data() as d');
+  assert.deepEqual(d.transactions.description, ['Swiggy dinner', 'Uber', 'Salary', 'Swiggy lunch']);
+  assert.deepEqual(d.transactions.amount, [450.5, 120, 60000, 300]);
+  assert.equal(d.categories.length, 4);
+  assert.ok('income_pin_hash' in d.settings);
+  const [{ again }] = await asMe<{ again: unknown }>('select my_data($1) as again', [d.revision]);
+  assert.deepEqual(again, { revision: d.revision });
+  const [{ theirs }] = await asMe<{ theirs: { transactions: { id: string[] } } }>(`select user_data('${OTHER}') as theirs`);
+  assert.deepEqual(theirs.transactions.id, []);
+  await assert.rejects(asMe('update data_revisions set revision = 0'), /permission denied/);
+
+  await db.exec(`delete from auth.users where id = '${ME}'`);
+  assert.equal((await db.query(`select 1 from data_revisions where user_id = '${ME}'`)).rows.length, 0);
 });

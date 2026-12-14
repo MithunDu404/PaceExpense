@@ -1,12 +1,13 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
 import type { Budget, Goal, Transaction } from '@/shared/types';
 import { budgetInterval, resolveTransactionBudget } from '@/shared/lib/budgets';
+import { newestFirst, oldestFirst } from '@/shared/lib/days';
 import { dayOfPeriod, periodBounds, periodLabel, periodLength, periodOf, shiftPeriod } from '@/shared/lib/cycle';
 import { notes } from '@/shared/lib/insights';
 import { roundMoney, subtractMoney, sumMoney } from '@/shared/lib/money';
 import { dueRecurring, typicalSpend } from '@/shared/lib/patterns';
 import {
-    AgentError, BEGINNING, findCategory, inRange, likeness, readMonth, readRange, shortId, ymd, type Ctx, type Range, type Span,
+    AgentError, BEGINNING, findCategory, inRange, likeness, readMonth, readRange, sayDay, shortId, ymd, type Ctx, type Range, type Span,
 } from '@/agent/context';
 
 const total = (list: Transaction[]) => sumMoney(list.map(t => t.amount));
@@ -16,7 +17,7 @@ const earning = (list: Transaction[]) => list.filter(t => t.type === 'income');
 export const INCOME_OFF = 'The user has turned income off for this agent. They can turn it on in Pace, under Settings, Voice agent.';
 
 export const entry = (ctx: Ctx, t: Transaction) => ({
-    id: shortId(t.id), date: t.date.slice(0, 10), what: t.description, amount: t.amount, category: ctx.categoryName(t.categoryId),
+    id: shortId(t.id), date: sayDay(ctx, t.date.slice(0, 10)), what: t.description, amount: t.amount, category: ctx.categoryName(t.categoryId),
     ...(t.type === 'income' && { type: 'income' }),
     ...(t.notes && { notes: t.notes }),
     ...(t.tags?.length && { tags: t.tags }),
@@ -61,7 +62,7 @@ export function goalRow(ctx: Ctx, g: Goal) {
     const left = subtractMoney(g.targetAmount, g.currentAmount);
     const months = Math.max(1, Math.ceil(differenceInCalendarDays(parseISO(g.deadline), ctx.today) / 30.44));
     return {
-        name: g.name, saved: g.currentAmount, target: g.targetAmount, deadline: g.deadline,
+        name: g.name, saved: g.currentAmount, target: g.targetAmount, deadline: sayDay(ctx, g.deadline),
         ...(left <= 0 ? { status: 'reached' } : g.deadline < ctx.day ? { status: 'deadline passed' } : { saveMonthly: Math.ceil(left / months) }),
     };
 }
@@ -84,19 +85,18 @@ export function overview(ctx: Ctx) {
     return {
         today: format(ctx.today, 'yyyy-MM-dd, EEEE'),
         currency: ctx.settings.currency,
-        month: { name: periodLabel(ctx.month, ctx.startDay), key: ctx.month, ...bounds, daysLeft: periodLength(ctx.month, ctx.startDay) - day + 1 },
+        month: `${periodLabel(ctx.month, ctx.startDay)}, ${periodLength(ctx.month, ctx.startDay) - day + 1} days left with today`,
         spent,
         spentToday: total(out.filter(t => t.date.slice(0, 10) === ctx.day)),
         spentByNowLastMonth: total(spending(sameDays)),
         ...(ctx.incomeHidden ? { income: 'hidden by the user' } : { income, kept: subtractMoney(income, spent), monthlyIncomeGoal: ctx.settings.monthlyIncomeGoal || null }),
-        topCategories: groupTotals(out, t => ctx.categoryName(t.categoryId)).sort((a, b) => b.total - a.total).slice(0, 6).map(g => ({ name: g.name, spent: g.total })),
+        topCategories: groupTotals(out, t => ctx.categoryName(t.categoryId)).sort((a, b) => b.total - a.total).slice(0, 5).map(g => ({ name: g.name, spent: g.total })),
         budgets,
         ...(budgets.length > 0 && { leftInBudgets: sumMoney(budgets.map(b => b.left)) }),
         goals: ctx.goals.filter(g => g.status !== 'completed').slice(0, 6).map(g => goalRow(ctx, g)),
-        billsDue: dueRecurring(ctx.transactions, ctx.today).map(d => ({ what: d.description, amount: d.amount, expected: ymd(d.expected), ...(d.type === 'income' && { type: 'income' }) })),
+        billsDue: dueRecurring(ctx.transactions, ctx.today).map(d => ({ what: d.description, amount: d.amount, expected: sayDay(ctx, ymd(d.expected)), ...(d.type === 'income' && { type: 'income' }) })),
         worthSaying: noteLines(ctx),
-        latest: ctx.transactions.filter(t => t.date.slice(0, 10) <= ctx.day).slice(0, 5).map(t => entry(ctx, t)),
-        categories: ctx.categories.map(c => (c.type === 'income' ? `${c.name} (income)` : c.name)),
+        latest: ctx.transactions.filter(t => t.date.slice(0, 10) <= ctx.day).slice(0, 3).map(t => entry(ctx, t)),
     };
 }
 
@@ -145,7 +145,7 @@ export function search(ctx: Ctx, a: SearchArgs) {
     const out = spending(list);
     const inc = earning(list);
     const sorted = [...list].sort(a.sort === 'largest' ? (x, y) => y.amount - x.amount
-        : a.sort === 'oldest' ? (x, y) => x.date.localeCompare(y.date) : (x, y) => y.date.localeCompare(x.date));
+        : a.sort === 'oldest' ? oldestFirst : newestFirst);
     const limit = a.limit ?? (a.groupBy ? 0 : 8);
     const groups = a.groupBy ? groupTotals(out.length ? out : inc, t => (
         a.groupBy === 'category' ? ctx.categoryName(t.categoryId)
@@ -203,9 +203,9 @@ export function compare(ctx: Ctx, a: CompareArgs) {
     const before = new Map(groupTotals(spending(y), keyOf).map(g => [g.name, g.total]));
     const moves = [...new Set([...after.keys(), ...before.keys()])]
         .map(name => ({ name, now: after.get(name) ?? 0, then: before.get(name) ?? 0, change: subtractMoney(after.get(name) ?? 0, before.get(name) ?? 0) }))
-        .filter(m => m.change !== 0).sort((p, q) => Math.abs(q.change) - Math.abs(p.change)).slice(0, 8);
+        .filter(m => m.change !== 0).sort((p, q) => Math.abs(q.change) - Math.abs(p.change)).slice(0, 6);
     const side = (r: Range, list: Transaction[], spent: number) => ({
-        period: r.label, from: r.from, to: r.to, spent, ...(!ctx.incomeHidden && !category && { income: total(earning(list)) }),
+        period: r.label, spent, ...(!ctx.incomeHidden && !category && { income: total(earning(list)) }),
     });
     return {
         ...(category && { category: category.name }),
@@ -220,7 +220,10 @@ export function compare(ctx: Ctx, a: CompareArgs) {
 export function budgetsFor(ctx: Ctx, a: { month?: string }) {
     const month = readMonth(ctx, a.month);
     const list = budgetsIn(ctx, month);
-    const rows = budgetRows(ctx, list).map((r, i) => ({ ...r, categories: list[i].categoryIds.map(ctx.categoryName) }));
+    const rows = budgetRows(ctx, list).map((r, i) => {
+        const covers = list[i].categoryIds.map(ctx.categoryName);
+        return { ...r, ...(covers.join() !== r.name && { categories: covers }) };
+    });
     const covered = new Set(list.flatMap(b => b.categoryIds));
     const outside = spending(ctx.transactions.filter(inRange(periodBounds(month, ctx.startDay))))
         .filter(t => !resolveTransactionBudget(t, ctx.budgets, ctx.startDay));
@@ -228,17 +231,18 @@ export function budgetsFor(ctx: Ctx, a: { month?: string }) {
         const t = typicalSpend(ctx.transactions, [c.id], ctx.month, ctx.startDay);
         return t ? [{ category: c.name, perMonth: t.typical, ...(!covered.has(c.id) && { noBudget: true }) }] : [];
     });
+    const shown = new Set(typical.map(t => t.category));
     return {
         month: periodLabel(month, ctx.startDay),
-        key: month,
         budgets: rows,
         ...(rows.length > 0 && { totalLimit: sumMoney(rows.map(r => r.limit)), totalSpent: sumMoney(rows.map(r => r.spent)), totalLeft: sumMoney(rows.map(r => r.left)) }),
         spentOutsideBudgets: total(outside),
         typicalMonthlySpend: typical,
+        otherCategories: ctx.categories.filter(c => !shown.has(c.name)).map(c => (c.type === 'income' ? `${c.name} (income)` : c.name)),
         ...(!ctx.incomeHidden && { monthlyIncomeGoal: ctx.settings.monthlyIncomeGoal || null }),
     };
 }
 
 export const recentChanges = (ctx: Ctx) => ({
-    changes: ctx.changes.map(c => ({ id: c.id, what: c.summary, at: c.at, ...(c.undone && { undone: true }) })),
+    changes: ctx.changes.slice(0, 10).map(c => ({ id: c.id, what: c.summary, at: c.at, ...(c.undone && { undone: true }) })),
 });

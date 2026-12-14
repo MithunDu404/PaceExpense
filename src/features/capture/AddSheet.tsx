@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Camera, ChevronDown, ClipboardPaste, Delete, Mic } from 'lucide-react';
 import { format } from 'date-fns';
 import type { Transaction } from '@/shared/types';
@@ -46,7 +46,9 @@ const shortcutClass = 'shrink-0 h-9 px-3 rounded-md border border-line text-labe
  * entry does to its budget or flags a likely duplicate or slipped zero. */
 export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
     const ai = useAiReady();
-    const { categories, transactions, budgets, settings, addTransaction } = useApp();
+    const { categories, transactions: latest, budgets, settings, addTransaction } = useApp();
+    // What it learns from the history is worked out after a change is on screen, ready for the next opening.
+    const transactions = useDeferredValue(latest);
     const fmt = useFormatCurrency();
     const typedMoney = useFormatCurrency({ always: true });
 

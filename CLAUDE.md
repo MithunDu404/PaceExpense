@@ -12,7 +12,7 @@ npm run typecheck            # tsc -b (src only)
 npm run typecheck:functions  # deno check of the edge functions (via npx, nothing installed)
 npm test                     # vitest: src/**/*.test.ts and supabase/functions/**/*.test.ts
 npm run test:e2e             # playwright against the offline build (no secrets needed)
-npm run agent:build          # bundle src/agent into supabase/functions/pace-mcp/core.js (git-ignored)
+npm run agent:build          # bundle src/agent into pace-mcp/core.js, and server.ts with its library into server.js (git-ignored)
 npm run agent:test           # deno: the real MCP server + migrations on an in-memory Postgres (PGlite)
 npm run agent:deploy         # build and deploy the voice agent's server
 npm run db:types             # regenerate src/shared/types/database.ts (needs supabase link)
@@ -42,7 +42,7 @@ auto-provided `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
 
 **Stack:** React 19, TypeScript (strict, with `noUnusedLocals` / `noUnusedParameters`),
 Tailwind CSS v4 via `@tailwindcss/vite`, Vite 7, TanStack Router (code-based routes),
-TanStack Query, Zod, TanStack Table, date-fns for all date math. Imports use `@/`
+TanStack Query, Zod, date-fns for date math (plain `yyyy-MM-dd` arithmetic from `shared/lib/days.ts` wherever it runs once per entry). Imports use `@/`
 for `src/`.
 
 ### Folder structure
@@ -66,8 +66,8 @@ for `src/`.
 - `AuthContext` (`src/shared/context/AuthContext.tsx`) wraps auth: `user`, `isLoading`, `isOffline`, `isRecovery`. No connection is never
   treated as signed out. Sign-out is for this device only. `user` keeps its identity through token refreshes.
 - `AppContext` (`src/shared/context/AppContext.tsx`) is the single source of truth for
-  transactions, categories, budgets, goals and settings. Each loads through TanStack Query
-  (keys `[entity, userId]`) after a `seed` query runs `initializeUserData`. Mutations persist
+  transactions, categories, budgets, goals and settings. One `load` query reads all of it
+  (`DataLayer.loadUserData`) and fills a cache entry per list (keys `[entity, userId]`). Mutations persist
   first, then update the query cache (including dependent entities: deleting a budget clears
   `budgetId` on its transactions, deleting a category clears it on goals and takes it out of budgets). They never throw:
   a failure shows an error toast and the mutation resolves to `false`, so callers only
@@ -75,7 +75,8 @@ for `src/`.
   (`addTransactions`, `saveTransactions`, `deleteTransactions`, `deleteCategory(id, moveTo)`, `saveCycleStart`, `restoreUserData`).
   Anything kept for later (an Undo) must read the query cache, not its render's lists. Forms make an entry's id when they open,
   so saving again after a lost reply can't add it twice. `loadError` (nothing to show) drives the retry screen in `Layout`;
-  `reloadError` (older data is still shown) a thin notice. Toasts live here too.
+  `reloadError` (older data is still shown) a thin notice; `isCurrent` is false while only the device's saved copy is shown.
+  Toasts are added here but kept in their own context (`useToasts`), so one coming or going redraws nothing else.
   Every change tells other open tabs (`BroadcastChannel`) to reload, so none writes stale data over a backup.
   Adding or deleting a transaction toasts with an **Undo** action (`Toast.action`) instead
   of asking first; callers that report by themselves pass `{ quiet: true }`.
@@ -89,8 +90,8 @@ for `src/`.
   - Automatic file (desktop Chromium, File System Access): the user picks a file once. Its
     handle lives in the separate `pace_backups` Dexie database (`shared/data/backupStore.ts`),
     and the file is rewritten 2 s after the data settles. After a reload the browser may need
-    an "Allow" (Home and Settings show it). It is never written while a load has failed or the app
-    is empty, and a chosen file that holds entries the app doesn't is left alone unless confirmed.
+    an "Allow" (Home and Settings show it). It is never written while a load has failed, the server
+    hasn't answered yet (`isCurrent`) or the app is empty, and a chosen file that holds entries the app doesn't is left alone unless confirmed.
   - Snapshots, in the same database: one a day, and one before every restore, import, clear
     or reset; the last 10 are kept. Those actions toast **Undo**, which restores the snapshot.
   - It calls `navigator.storage.persist()` once there is data.
@@ -103,10 +104,15 @@ for `src/`.
 - `src/shared/data/cloud.ts` holds every Supabase query; `rows.ts` is the **only** place snake_case
   columns map to camelCase app types; `local.ts` is the Dexie twin behind the same
   `DataLayer` interface. Adding a field means editing the type in `src/shared/types/index.ts`,
-  a migration, `database.ts`, and both mappers in both layers.
-- Data functions throw `DataError`; never return `[]` on error. List reads go through
-  `fetchAllPages` because PostgREST silently caps a select at max-rows (1000 by default).
-- `initializeUserData` seeds 15 default categories and settings behind a keyed in-flight
+  a migration, `database.ts`, and both mappers in both layers. Entries travel online as one list per column, so a new one also goes into `user_data` and `toTransactions`.
+- Data functions throw `DataError`; never return `[]` on error. Read lists through an SQL function that returns
+  one JSON value, as `my_data` does: PostgREST silently caps a plain select at max-rows (1000 by default).
+- Online, `data_revisions` holds a number per user that triggers move with every change. `my_data(p_known)` (and
+  `agent_snapshot`, both through `user_data`) sends only that number back when the reader is still current, so coming
+  back to the tab is one tiny request. A new table the app reads needs those three triggers and a line in `user_data`.
+- The online app opens from a copy of the last data on this device (`shared/data/savedCopy.ts`, Cache storage) and the
+  user in the stored session, then checks with the server. Signing out removes both. Raise its `VERSION` when `UserData` changes.
+- `loadUserData` seeds 15 default categories and settings behind a keyed in-flight
   promise guard (StrictMode double-mount used to race two seeds); preserve that guard. It seeds
   categories only on a first run (no settings row) or when there are none, so deleted defaults stay deleted.
 
@@ -131,8 +137,8 @@ chips. Transaction, budget, goal and category rows open their edit sheet on tap;
 that sheet (pointer devices also get hover edit/delete on Spend rows). Form sheets have no
 Cancel button: the ×, Escape, the backdrop and a drag down already close them.
 `/transactions` takes `?category=&month=` and `/analytics` takes `?month=`, validated in
-`shared/lib/searchParams.ts` (Insights category rows deep-link into a filtered Spend). Pages are lazy (`lazyRouteComponent`) so
-TanStack Table never loads before the login screen paints. Old `/#page` links are
+`shared/lib/searchParams.ts` (Insights category rows deep-link into a filtered Spend). Pages are lazy (`app/pages.ts`): the
+one being opened loads beside the data, the rest once the app is idle. Old `/#page` links are
 rewritten by `migrateLegacyHashUrl` in `main.tsx`. `vercel.json` rewrites all paths to
 `index.html`.
 
@@ -190,6 +196,15 @@ days 1–5, and last week on Mondays and Tuesdays. Before the first entry Home s
 `FirstRun` (month start, one-amount budget, first expense; real data only, no demo rows).
 Pages open the Add sheet through `useOpenAddEntry()` (`shared/context/AddEntryContext`).
 
+### Speed
+
+The history is thousands of entries on a phone, so anything that runs per entry on each render, key press or save shows.
+- No `date-fns`, `Intl` construction or `new Date` per entry: use `days.ts`, the integer maths in `cycle.ts` and the cached formatters in `currency.ts`.
+- Something mounted but closed must not work through the history: give it an empty list while closed (`TidySheet`), or `useDeferredValue` (`AddSheet`, the backup fingerprint).
+- Typing updates the field at once and its results through `useDeferredValue`; long rows are `memo` with stable callbacks.
+- Sheets that need Zod or the AI code load lazily (`QuickCapture`, `AssistantSheet`), which keeps them out of the first script.
+- No `backdrop-blur` on anything that stays on screen while scrolling.
+
 ### AI with the user's own keys (default)
 
 The user enters an OpenRouter key and optionally a Deepgram key in Settings → AI. They live in
@@ -227,12 +242,18 @@ An outside agent (Claude's voice mode, or any MCP client) runs Pace through one 
 `supabase/functions/pace-mcp`. No model runs there.
 
 - The tools live in `src/agent/` (pure TypeScript, so they reuse `shared/lib`): `context.ts` (names and
-  dates as spoken), `reads.ts`, `writes.ts`, `index.ts` (tool list, schemas, instructions). Vite bundles
-  them into `core.js`; `server.ts` only checks the key and speaks MCP. `contract.ts` is the shared types.
-- Each call is one `agent_snapshot` read of everything, plus one `agent_commit` for a write. Keep replies
-  small (the test caps them at 4,000 characters) and never make the model add up.
+  dates as spoken), `reads.ts`, `writes.ts`, `say.ts` (a reply as short text), `card.html`, `index.ts` (tool list, schemas, instructions). Vite bundles
+  them into `core.js`; `server.ts` only checks the key, keeps the last data and speaks MCP. `contract.ts` is the shared types.
+- Each call is one `agent_snapshot`, which checks the key and sends data only if it changed since the last call to this
+  instance, plus one `agent_commit` for a write. `buildCtx` reads that data once per change, so tools must never edit its lists.
+- The calling model fills in the fields; code here fills the gaps (category: past entries, then the model's `kind`, then keywords).
+  The tool list and instructions are read in every chat and each reply once, so both are capped by tests (8,500 and 1,500
+  characters): replies are text from `say()`, not JSON, and a write's reply says enough that nothing needs looking up after it. Never make the model add up.
+- `card.html` (MCP Apps, no library) shows the entries `add_entries` and `update_entries` saved, with Edit, Delete and Put back. Its data goes in the
+  result's `_meta`, or `structuredContent` of the app-only `entry_card`: never put it in `structuredContent` of a tool the model calls, because some
+  clients then give the model that instead of the text. Its frame allows no forms and no network. `e2e/card.spec.ts` covers it.
 - A tool throws `AgentError` with words the model can act on. Writes return a `Plan`: either `ask`
-  (deletes, until `confirm: true`) or a `commit` with its changes and reply.
+  (deleting more than three entries, or a budget, goal or category, until `confirm: true`) or a `commit` with its changes and reply.
 - `agent_commit` applies everything or nothing and logs each row before and after in `agent_changes`;
   `undo_agent_change` restores only the fields that change touched and refuses if they were edited since.
   Give a commit a `fingerprint` only when running it twice would count something twice.

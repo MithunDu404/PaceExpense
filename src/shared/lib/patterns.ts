@@ -1,6 +1,7 @@
-import { addDays, addMonths, differenceInCalendarDays, getDaysInMonth, parseISO, setDate } from 'date-fns';
+import { addMonths, getDaysInMonth, parseISO, setDate } from 'date-fns';
 import type { Transaction } from '@/shared/types';
 import { inPeriod, periodBounds, shiftPeriod } from '@/shared/lib/cycle';
+import { dayFromNumber, dayKey, dayNumber, oldestFirst } from '@/shared/lib/days';
 import { sumMoney, toMinor } from '@/shared/lib/money';
 
 /** Rounds a typical figure to something a person would type. */
@@ -31,18 +32,22 @@ export interface DueEntry {
  * (electricity) are left out because their amount can't be filled in for you. */
 export function dueRecurring(transactions: Transaction[], today: Date): DueEntry[] {
     const groups = new Map<string, Transaction[]>();
+    const now = dayNumber(dayKey(today));
+    const since = dayFromNumber(now - 400);
     for (const t of transactions) {
-        if (!t.description.trim() || differenceInCalendarDays(today, parseISO(t.date.slice(0, 10))) > 400) continue;
+        if (t.date < since || !t.description.trim()) continue;
         const k = `${t.type}|${t.categoryId}|${t.description.trim().toLowerCase()}`;
-        groups.set(k, [...(groups.get(k) ?? []), t]);
+        const group = groups.get(k);
+        if (group) group.push(t);
+        else groups.set(k, [t]);
     }
 
     const due: DueEntry[] = [];
     for (const list of groups.values()) {
         if (list.length < 3) continue;
-        const sorted = [...list].sort((a, b) => a.date.localeCompare(b.date));
-        const dates = sorted.map(t => parseISO(t.date.slice(0, 10)));
-        const gaps = dates.slice(1).map((d, i) => differenceInCalendarDays(d, dates[i]));
+        const sorted = [...list].sort(oldestFirst);
+        const days = sorted.map(t => dayNumber(t.date));
+        const gaps = days.slice(1).map((d, i) => d - days[i]);
         const monthly = gaps.filter(g => g >= 25 && g <= 35).length;
         if (monthly < gaps.length - 1 || monthly < 2) continue;
 
@@ -50,16 +55,18 @@ export function dueRecurring(transactions: Transaction[], today: Date): DueEntry
         if (Math.max(...cents) > Math.min(...cents) * 1.1) continue;
 
         const last = sorted[sorted.length - 1];
-        const lastDate = dates[dates.length - 1];
-        const usualDay = median(dates.slice(-3).map(d => d.getDate()));
-        const next = addMonths(lastDate, 1);
+        const usualDay = median(sorted.slice(-3).map(t => Number(t.date.slice(8, 10))));
+        const next = addMonths(parseISO(last.date.slice(0, 10)), 1);
         const expected = setDate(next, Math.min(usualDay, getDaysInMonth(next)));
-        const offset = differenceInCalendarDays(today, expected);
+        const expectedDay = dayNumber(dayKey(expected));
+        const offset = now - expectedDay;
         if (offset < -3 || offset > 7) continue;
 
+        const lastDay = last.date.slice(0, 10);
+        const recently = dayFromNumber(expectedDay - 12);
         const loggedSince = transactions.some(t => t.type === last.type && t.categoryId === last.categoryId
-            && t.date.slice(0, 10) > last.date.slice(0, 10)
-            && parseISO(t.date.slice(0, 10)) >= addDays(expected, -12)
+            && t.date.slice(0, 10) > lastDay
+            && t.date >= recently
             && Math.abs(toMinor(t.amount) - toMinor(last.amount)) <= toMinor(last.amount) * 0.1);
         if (loggedSince) continue;
 

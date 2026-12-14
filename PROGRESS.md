@@ -138,12 +138,29 @@ Direction: the owner runs Pace by voice from their phone, so the cloud version i
 - Screens: lakh-size figures wrap instead of being cut; Hide amounts covers every figure; search covers categories, tags and amounts; Plan can copy last month and warns about double-covered categories; goals can be corrected; deleting a category can move its entries; one big bill no longer inflates the projection; the made-up 50,000 income goal is gone.
 - Checked: unit, server (PGlite) and e2e tests, plus a browser run of the online build against a faked Supabase. Not against a real project yet.
 
+## Done (how an agent uses Pace, 2026-12-14)
+
+- Checked from the agent's side. No AI key of the app is involved: the agent fills in the fields, Pace's code fills the gaps.
+- Tokens (a general tokenizer's count, so for comparison): connecting 2,573 → about 1,730, overview 695 → 447, adding one entry 73 → 37, deleting one 62 in two calls → 27 in one. Replies are short text instead of JSON; four delete tools became one.
+- The agent passes `kind`, its guess at what a thing is, so a new kind of spending lands in the right category. Notes are only for what the user should hear.
+- A card in the chat shows what was saved, with Edit, Delete and Put back; it uses no AI. Checked against the official MCP Apps host library, not yet inside Claude itself.
+- Fixed: "sport" matched the Transport category by spelling.
+- Not used: forms that ask the user in the middle of a call (MCP elicitation). They need a screen, which is wrong for voice.
+
 ## Next (voice agent)
 
 0. `finance-chat` and `capture-parse` still read Supabase's old `anon` and `service_role` keys, which go away in early 2027; move them to the new keys before using them. `pace-mcp` already uses the new secret key.
 1. Owner: create the Supabase project and follow README "Voice agent".
 2. Try it by voice; tune tool descriptions and the server instructions from what goes wrong.
 3. If Claude's voice mode isn't good enough, build a custom agent against the same server.
+
+## Done (speed, 2026-12-14)
+
+Measured with 5,000 entries over 3 years; the app on a phone-size screen with the processor slowed 4 times, before → after in ms:
+- Open Home 1870 → 394, save an entry 1225 → 106, first Plan 3477 → 117, first Spend 626 → 150, first Insights 408 → 145, search key 256 → 24.
+- Voice agent, server time per call: overview 829 → 6, search 135 → 3, budgets 771 → 5, add an entry 800 → 25; one database trip per read instead of two, and no data sent when nothing changed. Answers checked equal to the old server's.
+- How: integer date maths and cached lookups, one load request with revisions (`20261214140000_fast_reads.sql`), a copy on the device for the online app, pages loaded ahead, closed sheets idle, TanStack Table removed, fewer fonts in the offline files.
+- Not measured: real network and Supabase's own start-up time, until it is deployed.
 
 ## Next (AI)
 

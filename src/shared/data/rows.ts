@@ -23,6 +23,14 @@ export const toTransaction = (row: Row<'transactions'>): Transaction => ({
     currency: row.currency ?? undefined,
 });
 
+/** Entries as the SQL function user_data sends them: one list per column. */
+export type TransactionColumns = { [K in keyof Row<'transactions'>]: Row<'transactions'>[K][] };
+
+export const toTransactions = (c: TransactionColumns): Transaction[] => c.id.map((id, i) => toTransaction({
+    id, amount: c.amount[i], type: c.type[i], category_id: c.category_id[i], description: c.description[i], date: c.date[i],
+    notes: c.notes[i], tags: c.tags[i], budget_id: c.budget_id[i], currency: c.currency[i],
+}));
+
 export const fromTransaction = (t: Transaction) => ({
     id: t.id,
     amount: roundMoney(t.amount),

@@ -1,19 +1,21 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
-import { useQuery, useQueryClient, type Query } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
 import {
-    getTransactions, saveTransaction as dbSaveTransaction, addTransactions as dbAddTransactions, deleteTransactions as dbDeleteTransactions,
-    getCategories, saveCategory as dbSaveCategory, deleteCategory as dbDeleteCategory,
-    getBudgets, saveBudget as dbSaveBudget, deleteBudget as dbDeleteBudget,
-    getGoals, saveGoal as dbSaveGoal, deleteGoal as dbDeleteGoal,
-    getSettings, saveSettings as dbSaveSettings, saveCycleStart as dbSaveCycleStart,
-    initializeUserData, watchChanges,
+    loadUserData, savedCopy, watchChanges,
+    saveTransaction as dbSaveTransaction, addTransactions as dbAddTransactions, deleteTransactions as dbDeleteTransactions,
+    saveCategory as dbSaveCategory, deleteCategory as dbDeleteCategory,
+    saveBudget as dbSaveBudget, deleteBudget as dbDeleteBudget,
+    saveGoal as dbSaveGoal, deleteGoal as dbDeleteGoal,
+    saveSettings as dbSaveSettings, saveCycleStart as dbSaveCycleStart,
 } from '@/shared/data/db';
-import { DEFAULT_SETTINGS } from '@/shared/data/types';
+import { DEFAULT_SETTINGS, type UserData } from '@/shared/data/types';
 import { hashPin } from '@/shared/lib/security';
 import { useAuth } from '@/shared/context/AuthContext';
 import { swapCategory } from '@/shared/lib/budgets';
+import { newestFirst } from '@/shared/lib/days';
+import { whenIdle } from '@/shared/lib/idle';
 import { clampStartDay, ordinal, periodShift, shiftPeriod } from '@/shared/lib/cycle';
 
 interface AppContextType {
@@ -27,6 +29,8 @@ interface AppContextType {
     loadError: Error | null;
     /** The latest reload failed; what is shown was loaded earlier. */
     reloadError: Error | null;
+    /** What is shown is the real thing, not a copy from the last visit. */
+    isCurrent: boolean;
     incomePinUnlocked: boolean;
     isIncomeLocked: boolean;
     verifyIncomePin: (pin: string) => Promise<boolean>;
@@ -54,9 +58,7 @@ interface AppContextType {
     /** Moves monthly budgets with the new start day, so this month's budgets stay this month's. */
     setCycleStartDay: (day: number) => Promise<boolean>;
     getCategoryById: (id: string) => Category | undefined;
-    toasts: Toast[];
     addToast: (msg: string, type?: Toast['type'], action?: ToastAction) => void;
-    removeToast: (id: string) => void;
     refreshData: () => Promise<void>;
 }
 
@@ -75,9 +77,12 @@ export interface Toast {
 const HIDE_AMOUNTS_KEY = 'pace-hide-amounts';
 
 const AppContext = createContext<AppContextType | null>(null);
+// Apart from the rest, so a toast coming or going doesn't redraw the page.
+const ToastContext = createContext<{ toasts: Toast[]; removeToast: (id: string) => void } | null>(null);
 
 export const queryKeys = {
-    seed: (userId: string | undefined) => ['seed', userId] as const,
+    load: (userId: string | undefined) => ['load', userId] as const,
+    revision: (userId: string | undefined) => ['revision', userId] as const,
     transactions: (userId: string | undefined) => ['transactions', userId] as const,
     categories: (userId: string | undefined) => ['categories', userId] as const,
     budgets: (userId: string | undefined) => ['budgets', userId] as const,
@@ -88,9 +93,9 @@ export const queryKeys = {
 const EMPTY: never[] = [];
 const MAX_TOASTS = 3;
 
-function byDateDesc(a: Transaction, b: Transaction): number {
-    return new Date(b.date).getTime() - new Date(a.date).getTime();
-}
+/** A list kept in the query cache, filled by the one load query and by every change. Comparing
+ * old and new entry by entry, as queries do by default, would cost more than drawing them. */
+const useKept = <T,>(queryKey: QueryKey) => useQuery<T>({ queryKey, queryFn: skipToken, structuralSharing: false }).data;
 
 function upsertById<T extends { id: string }>(list: T[] | undefined, item: T, prepend = false): T[] {
     const current = list ?? [];
@@ -119,63 +124,66 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const userId = user?.id;
     const enabled = Boolean(userId);
 
-    const seedQuery = useQuery({
-        queryKey: queryKeys.seed(userId),
-        queryFn: async () => {
-            await initializeUserData(userId as string);
+    const loadQuery = useQuery({
+        queryKey: queryKeys.load(userId),
+        queryFn: async ({ signal }) => {
+            const id = userId as string;
+            const keep = (data: UserData) => {
+                queryClient.setQueryData(queryKeys.transactions(id), data.transactions);
+                queryClient.setQueryData(queryKeys.categories(id), data.categories);
+                queryClient.setQueryData(queryKeys.budgets(id), data.budgets);
+                queryClient.setQueryData(queryKeys.goals(id), data.goals);
+                queryClient.setQueryData(queryKeys.settings(id), data.settings);
+                queryClient.setQueryData(queryKeys.revision(id), data.revision);
+            };
+            const known = () => queryClient.getQueryData<number>(queryKeys.revision(id)) ?? null;
+            if (savedCopy && known() === null) {
+                const copy = await savedCopy.read(id).catch(err => {
+                    console.warn('The copy on this device is unreadable, so this start takes longer:', err);
+                    return null;
+                });
+                if (copy && !signal.aborted) keep(copy);
+            }
+            const latest = await loadUserData(id, known());
+            // A change made meanwhile started a newer load; this one may have missed it.
+            if (latest && !signal.aborted) keep(latest);
             return true;
         },
         enabled,
         staleTime: Infinity,
     });
-    const ready = enabled && seedQuery.isSuccess;
 
-    const transactionsQuery = useQuery({
-        queryKey: queryKeys.transactions(userId),
-        queryFn: () => getTransactions(userId as string),
-        enabled: ready,
-    });
-    const categoriesQuery = useQuery({
-        queryKey: queryKeys.categories(userId),
-        queryFn: () => getCategories(userId as string),
-        enabled: ready,
-    });
-    const budgetsQuery = useQuery({
-        queryKey: queryKeys.budgets(userId),
-        queryFn: () => getBudgets(userId as string),
-        enabled: ready,
-    });
-    const goalsQuery = useQuery({
-        queryKey: queryKeys.goals(userId),
-        queryFn: () => getGoals(userId as string),
-        enabled: ready,
-    });
-    const settingsQuery = useQuery({
-        queryKey: queryKeys.settings(userId),
-        queryFn: () => getSettings(userId as string),
-        enabled: ready,
-    });
+    const keptTransactions = useKept<Transaction[]>(queryKeys.transactions(userId));
+    const transactions = keptTransactions ?? EMPTY;
+    const categories = useKept<Category[]>(queryKeys.categories(userId)) ?? EMPTY;
+    const budgets = useKept<Budget[]>(queryKeys.budgets(userId)) ?? EMPTY;
+    const goals = useKept<Goal[]>(queryKeys.goals(userId)) ?? EMPTY;
+    const settings = useKept<AppSettings>(queryKeys.settings(userId)) ?? DEFAULT_SETTINGS;
 
-    const transactions: Transaction[] = transactionsQuery.data ?? EMPTY;
-    const categories: Category[] = categoriesQuery.data ?? EMPTY;
-    const budgets: Budget[] = budgetsQuery.data ?? EMPTY;
-    const goals: Goal[] = goalsQuery.data ?? EMPTY;
-    const settings: AppSettings = settingsQuery.data ?? DEFAULT_SETTINGS;
+    const nothingYet = enabled && !keptTransactions;
+    const isLoading = nothingYet && !loadQuery.error;
+    const loadError = nothingYet ? loadQuery.error : null;
+    const reloadError = nothingYet ? null : loadQuery.error;
+    const isCurrent = loadQuery.isSuccess;
 
-    const allQueries = [seedQuery, transactionsQuery, categoriesQuery, budgetsQuery, goalsQuery, settingsQuery];
-    const isLoading = enabled && allQueries.some(q => q.isPending);
-    const loadError = allQueries.find(q => q.error && q.data === undefined)?.error ?? null;
-    const reloadError = loadError ? null : allQueries.find(q => q.error)?.error ?? null;
-
-    // The user's own data, but not the Ask Pace chat, which is also keyed by
-    // user and only lives in the cache. Seeding runs again only if it failed.
-    const isOwnData = useCallback((query: Query) => query.queryKey[1] === userId && (query.queryKey[0] as string) in queryKeys
-        && !(query.queryKey[0] === 'seed' && query.state.status === 'success'), [userId]);
+    useEffect(() => {
+        if (!savedCopy || !userId || !isCurrent) return;
+        const copy = savedCopy;
+        const timer = setTimeout(() => whenIdle(() => {
+            const revision = queryClient.getQueryData<number>(queryKeys.revision(userId));
+            if (revision === undefined) return;
+            copy.write(userId, { transactions, categories, budgets, goals, settings, revision })
+                .catch(err => console.warn('This device keeps no copy for a quick start:', err));
+        }), 1000);
+        return () => clearTimeout(timer);
+    }, [queryClient, userId, isCurrent, transactions, categories, budgets, goals, settings]);
 
     const reload = useCallback(async () => {
         if (!userId) return;
-        await queryClient.invalidateQueries({ predicate: isOwnData });
-    }, [queryClient, userId, isOwnData]);
+        // Asking again would join a first load still on its way, which may have read older data.
+        await queryClient.cancelQueries({ queryKey: queryKeys.load(userId) });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.load(userId) });
+    }, [queryClient, userId]);
 
     // Other open tabs reload after a change here. A stale one would otherwise
     // write its old data over the backup file.
@@ -216,21 +224,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
             await run();
             tabs.current?.postMessage('changed');
             // A reload that was already on its way read the data from before this change.
-            if (queryClient.isFetching({ predicate: isOwnData }) > 0) void reload();
+            if (queryClient.isFetching({ queryKey: queryKeys.load(userId) }) > 0) void reload();
             return true;
         } catch (err) {
             console.error(failure, err);
             addToast(`${failure} ${err instanceof Error ? err.message : String(err)}`, 'error');
             return false;
         }
-    }, [addToast, queryClient, isOwnData, reload]);
+    }, [addToast, queryClient, userId, reload]);
 
     // Raw writes behind add/delete, so each can be undone without a second toast.
     const insertTransactions = useCallback(async (userId: string, list: Transaction[]) => {
         await dbAddTransactions(userId, list);
         const ids = new Set(list.map(t => t.id));
         queryClient.setQueryData<Transaction[]>(queryKeys.transactions(userId), prev =>
-            [...[...list].reverse(), ...(prev ?? []).filter(t => !ids.has(t.id))].sort(byDateDesc));
+            [...[...list].reverse(), ...(prev ?? []).filter(t => !ids.has(t.id))].sort(newestFirst));
     }, [queryClient]);
 
     const removeTransactions = useCallback(async (userId: string, list: Transaction[]) => {
@@ -269,7 +277,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const save = async (next: Transaction) => {
             await dbSaveTransaction(user.id, next);
             queryClient.setQueryData<Transaction[]>(queryKeys.transactions(user.id), prev =>
-                (prev ?? []).map(x => (x.id === next.id ? next : x)).sort(byDateDesc));
+                (prev ?? []).map(x => (x.id === next.id ? next : x)).sort(newestFirst));
         };
         return persist('Could not update the entry.', async () => {
             await save(t);
@@ -434,7 +442,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const getCategoryById = useCallback((id: string) => categories.find(c => c.id === id), [categories]);
 
     const contextValue = useMemo(() => ({
-        transactions, categories, budgets, goals, settings, isLoading, loadError, reloadError,
+        transactions, categories, budgets, goals, settings, isLoading, loadError, reloadError, isCurrent,
         incomePinUnlocked, isIncomeLocked, verifyIncomePin, lockIncomePin,
         amountsHidden, toggleAmountsHidden, justAddedId,
         addTransaction, addTransactions, updateTransaction, deleteTransaction: deleteTransactionFn,
@@ -442,10 +450,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         saveBudget: saveBudgetFn, deleteBudget: deleteBudgetFn,
         saveGoal: saveGoalFn, deleteGoal: deleteGoalFn,
         updateSettings: updateSettingsFn, setCycleStartDay, getCategoryById,
-        toasts, addToast, removeToast,
-        refreshData,
+        addToast, refreshData,
     }), [
-        transactions, categories, budgets, goals, settings, isLoading, loadError, reloadError,
+        transactions, categories, budgets, goals, settings, isLoading, loadError, reloadError, isCurrent,
         incomePinUnlocked, isIncomeLocked, verifyIncomePin, lockIncomePin,
         amountsHidden, toggleAmountsHidden, justAddedId,
         addTransaction, addTransactions, updateTransaction, deleteTransactionFn,
@@ -453,15 +460,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
         saveBudgetFn, deleteBudgetFn,
         saveGoalFn, deleteGoalFn,
         updateSettingsFn, setCycleStartDay, getCategoryById,
-        toasts, addToast, removeToast,
-        refreshData,
+        addToast, refreshData,
     ]);
+
+    const toastValue = useMemo(() => ({ toasts, removeToast }), [toasts, removeToast]);
 
     return (
         <AppContext.Provider value={contextValue}>
-            {children}
+            <ToastContext.Provider value={toastValue}>{children}</ToastContext.Provider>
         </AppContext.Provider>
     );
+}
+
+export function useToasts() {
+    const ctx = useContext(ToastContext);
+    if (!ctx) throw new Error('useToasts must be used within AppProvider');
+    return ctx;
 }
 
 export function useApp() {

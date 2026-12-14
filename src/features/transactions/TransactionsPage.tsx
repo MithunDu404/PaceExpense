@@ -1,9 +1,4 @@
-import { useState, useMemo, type ReactNode } from 'react';
-import {
-    useReactTable, getCoreRowModel, getSortedRowModel, getFilteredRowModel,
-    getPaginationRowModel,
-    type ColumnDef, type PaginationState, type SortingState, type Updater,
-} from '@tanstack/react-table';
+import { lazy, memo, Suspense, useCallback, useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import {
     Plus, Search, SlidersHorizontal, Pencil, Trash2,
     ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, X, Receipt, ListChecks,
@@ -14,7 +9,6 @@ import { useApp } from '@/shared/context/AppContext';
 import { periodBounds, periodLabel, periodOf, shiftPeriod } from '@/shared/lib/cycle';
 import type { Transaction, Category } from '@/shared/types';
 import { TransactionModal } from '@/features/transactions/TransactionModal';
-import { TidySheet } from '@/features/transactions/TidySheet';
 import { useFilteredTransactions } from '@/shared/hooks/useData';
 import { CategoryMark } from '@/shared/ui/CategoryMark';
 import { CategoryGlyph } from '@/shared/ui/CategoryIcon';
@@ -24,8 +18,11 @@ import { Input, Select } from '@/shared/ui/Input';
 import { Segmented } from '@/shared/ui/Segmented';
 import { Money } from '@/shared/ui/Money';
 import { EmptyState } from '@/shared/ui/EmptyState';
+import { oldestFirst } from '@/shared/lib/days';
 import { sumMoney } from '@/shared/lib/money';
 import { cn } from '@/shared/lib/cn';
+
+const TidySheet = lazy(() => import('@/features/transactions/TidySheet').then(m => ({ default: m.TidySheet })));
 
 type TypeFilter = 'all' | 'expense' | 'income';
 type Period = 'any' | 'this' | 'last' | 'quarter' | 'custom';
@@ -100,11 +97,11 @@ const COL = {
 };
 
 type SortKey = 'newest' | 'oldest' | 'largest' | 'smallest';
-const SORTS: Record<SortKey, { label: string; state: SortingState }> = {
-    newest: { label: 'Newest first', state: [] },
-    oldest: { label: 'Oldest first', state: [{ id: 'date', desc: false }] },
-    largest: { label: 'Largest first', state: [{ id: 'amount', desc: true }] },
-    smallest: { label: 'Smallest first', state: [{ id: 'amount', desc: false }] },
+const SORTS: Record<SortKey, { label: string; compare?: (a: Transaction, b: Transaction) => number }> = {
+    newest: { label: 'Newest first' },
+    oldest: { label: 'Oldest first', compare: oldestFirst },
+    largest: { label: 'Largest first', compare: (a, b) => b.amount - a.amount },
+    smallest: { label: 'Smallest first', compare: (a, b) => a.amount - b.amount },
 };
 
 function RemovableChip({ children, onRemove, label }: { children: ReactNode; onRemove: () => void; label: string }) {
@@ -124,8 +121,8 @@ function RemovableChip({ children, onRemove, label }: { children: ReactNode; onR
 interface TransactionRowProps {
     transaction: Transaction;
     category?: Category;
-    onEdit: () => void;
-    onDelete: () => void;
+    onEdit: (t: Transaction) => void;
+    onDelete: (id: string) => void;
     code: string;
     isNew: boolean;
     showDate: boolean;
@@ -133,17 +130,17 @@ interface TransactionRowProps {
 
 /** One transaction row: a tap (or Enter) opens its editor, which can also
  * delete it. Pointer devices also get quick edit/delete buttons on hover. */
-function TransactionRow({ transaction: t, category: cat, onEdit, onDelete, code, isNew, showDate }: TransactionRowProps) {
+const TransactionRow = memo(function TransactionRow({ transaction: t, category: cat, onEdit, onDelete, code, isNew, showDate }: TransactionRowProps) {
     const isIncome = t.type === 'income';
     const details = [showDate && formatTxnDate(t.date), t.notes, t.tags?.map(tag => `#${tag}`).join(' ')].filter(Boolean).join(' · ');
 
     return (
         <div
             role="row"
-            onClick={onEdit}
+            onClick={() => onEdit(t)}
             onKeyDown={e => {
                 if (e.target !== e.currentTarget) return;
-                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEdit(); }
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEdit(t); }
             }}
             tabIndex={0}
             aria-haspopup="dialog"
@@ -174,16 +171,16 @@ function TransactionRow({ transaction: t, category: cat, onEdit, onDelete, code,
             </div>
 
             <div role="cell" onClick={e => e.stopPropagation()} className={cn('hidden lg:flex items-center justify-end gap-0.5 shrink-0 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity', COL.actions)}>
-                <Button iconOnly variant="ghost" size="sm" aria-label={`Edit ${t.description}`} onClick={onEdit}>
+                <Button iconOnly variant="ghost" size="sm" aria-label={`Edit ${t.description}`} onClick={() => onEdit(t)}>
                     <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </Button>
-                <Button iconOnly variant="ghost" size="sm" aria-label={`Delete ${t.description}`} onClick={onDelete}>
+                <Button iconOnly variant="ghost" size="sm" aria-label={`Delete ${t.description}`} onClick={() => onDelete(t.id)}>
                     <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </Button>
             </div>
         </div>
     );
-}
+});
 
 export function TransactionsPage() {
     const { transactions, categories, deleteTransaction, isIncomeLocked, justAddedId, settings } = useApp();
@@ -195,7 +192,6 @@ export function TransactionsPage() {
     const [showModal, setShowModal] = useState(false);
     const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
     const [sortKey, setSortKey] = useState<SortKey>('newest');
-    const sorting = SORTS[sortKey].state;
 
     const fromUrl = (): Filters => ({
         ...EMPTY,
@@ -203,10 +199,11 @@ export function TransactionsPage() {
         ...(search.month ? monthRange(search.month, startDay) : {}),
     });
     const [filters, setFilters] = useState(fromUrl);
-    const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
-    const toFirstPage = () => setPagination(p => ({ ...p, pageIndex: 0 }));
+    const [pageSize, setPageSize] = useState(20);
+    const [page, setPage] = useState(0);
+    const toFirstPage = () => setPage(0);
     const [showFilters, setShowFilters] = useState(false);
-    const [tidyOpen, setTidyOpen] = useState(false);
+    const [tidy, setTidy] = useState<'unused' | 'open' | 'closed'>('unused');
     const [customRange, setCustomRange] = useState(false);
     const period = customRange ? 'custom' : periodOfFilters(filters, startDay);
 
@@ -237,12 +234,9 @@ export function TransactionsPage() {
         if (p !== 'custom') patch(presetRange(p, startDay));
     };
 
-    const filtered = useFilteredTransactions(filters);
-    // The array passed to useReactTable as `data` must keep a stable identity across
-    // renders. A freshly-built array every render makes the core row model recompute,
-    // which fires TanStack's autoResetPageIndex -> setPagination -> re-render -> ...
-    // an infinite render loop that hard-freezes the tab. DO NOT remove this useMemo —
-    // see the fix in 9594b72.
+    // Typing shows at once; the list follows as soon as it is worked out.
+    const searchFor = useDeferredValue(filters.search);
+    const filtered = useFilteredTransactions({ ...filters, search: searchFor });
     const visibleTransactions = useMemo(
         () => (isIncomeLocked ? filtered.filter(t => t.type === 'expense') : filtered),
         [filtered, isIncomeLocked],
@@ -273,34 +267,30 @@ export function TransactionsPage() {
 
     const categoryById = useMemo(() => new Map(categories.map(c => [c.id, c])), [categories]);
 
-    const columns = useMemo<ColumnDef<Transaction>[]>(() => [
-        { id: 'date', accessorKey: 'date' },
-        { id: 'description', accessorKey: 'description' },
-        { id: 'category', accessorFn: t => categoryById.get(t.categoryId)?.name ?? 'Uncategorised' },
-        { id: 'amount', accessorKey: 'amount' },
-    ], [categoryById]);
+    const sorted = useMemo(() => {
+        const { compare } = SORTS[sortKey];
+        return compare ? [...visibleTransactions].sort(compare) : visibleTransactions;
+    }, [visibleTransactions, sortKey]);
 
-    const lastPage = Math.max(0, Math.ceil(visibleTransactions.length / pagination.pageSize) - 1);
-    const shownPage = { ...pagination, pageIndex: Math.min(pagination.pageIndex, lastPage) };
+    // Only a new filter or order goes back to page one, not an edit or a delete.
+    const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
+    const pageIndex = Math.min(page, pageCount - 1);
+    const hasNext = pageIndex < pageCount - 1;
+    const rows = useMemo(() => sorted.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize), [sorted, pageIndex, pageSize]);
+    const resize = (size: number) => {
+        setPage(Math.floor((pageIndex * pageSize) / size));
+        setPageSize(size);
+    };
 
-    const table = useReactTable({
-        data: visibleTransactions,
-        columns,
-        state: { sorting, pagination: shownPage },
-        // Only a new filter or order goes back to page one, not an edit or a delete.
-        autoResetPageIndex: false,
-        onPaginationChange: (next: Updater<PaginationState>) => setPagination(typeof next === 'function' ? next(shownPage) : next),
-        getCoreRowModel: getCoreRowModel(),
-        getSortedRowModel: getSortedRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
-        getPaginationRowModel: getPaginationRowModel(),
-    });
+    const edit = useCallback((t: Transaction) => {
+        setEditingTransaction(t);
+        setShowModal(true);
+    }, []);
+    const remove = useCallback((id: string) => void deleteTransaction(id), [deleteTransaction]);
 
     const activeCount = (filters.type !== 'all' ? 1 : 0) + (filters.categoryId !== 'all' ? 1 : 0) + (filters.dateFrom || filters.dateTo ? 1 : 0);
     const hasFilters = !!filters.search || activeCount > 0;
-    const rows = table.getRowModel().rows;
     const groupByDay = sortKey === 'newest' || sortKey === 'oldest';
-    const { pageIndex, pageSize } = table.getState().pagination;
     const shownCount = Math.min(visibleTransactions.length, (pageIndex + 1) * pageSize);
     const categoryOptions = categories.filter(c => filters.type === 'all' || c.type === 'both' || c.type === filters.type);
 
@@ -316,7 +306,7 @@ export function TransactionsPage() {
                     </p>
                 </div>
                 {transactions.length > 0 && (
-                    <Button variant="ghost" onClick={() => setTidyOpen(true)}>
+                    <Button variant="ghost" onClick={() => setTidy('open')}>
                         <ListChecks className="w-4 h-4" strokeWidth={1.5} /> Tidy up
                     </Button>
                 )}
@@ -460,13 +450,12 @@ export function TransactionsPage() {
                             action={hasFilters ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button> : undefined}
                         />
                     ) : (
-                        rows.map((row, i) => {
-                            const t = row.original;
+                        rows.map((t, i) => {
                             const day = t.date.slice(0, 10);
-                            const startsDay = groupByDay && (i === 0 || rows[i - 1].original.date.slice(0, 10) !== day);
+                            const startsDay = groupByDay && (i === 0 || rows[i - 1].date.slice(0, 10) !== day);
                             const dayTotal = dayTotals.get(day);
                             return (
-                                <div key={row.id} role="rowgroup">
+                                <div key={t.id} role="rowgroup">
                                     {startsDay && (
                                         <div role="row" className={cn('flex items-baseline gap-3 lg:gap-4 pb-2 lg:px-2 border-b border-line', i === 0 ? 'pt-2' : 'pt-6')}>
                                             <span role="rowheader" className="unit-label text-ink shrink-0">{dayHeading(day)}</span>
@@ -483,8 +472,8 @@ export function TransactionsPage() {
                                         code={codes.get(t.categoryId) ?? '··'}
                                         transaction={t}
                                         category={categoryById.get(t.categoryId)}
-                                        onEdit={() => { setEditingTransaction(t); setShowModal(true); }}
-                                        onDelete={() => void deleteTransaction(t.id)}
+                                        onEdit={edit}
+                                        onDelete={remove}
                                     />
                                 </div>
                             );
@@ -495,8 +484,8 @@ export function TransactionsPage() {
                 {rows.length > 0 && (
                     <>
                         <div className="lg:hidden pt-4 space-y-3 text-center">
-                            {table.getCanNextPage() && (
-                                <Button variant="secondary" className="w-full" onClick={() => table.setPageSize(pageSize + 20)}>
+                            {hasNext && (
+                                <Button variant="secondary" className="w-full" onClick={() => resize(pageSize + 20)}>
                                     Show more
                                 </Button>
                             )}
@@ -509,13 +498,13 @@ export function TransactionsPage() {
                                 {pageIndex * pageSize + 1}–{shownCount} of {visibleTransactions.length}
                             </span>
                             <div className="flex items-center gap-1 ml-auto">
-                                <Button iconOnly variant="ghost" size="sm" aria-label="First page" onClick={() => table.setPageIndex(0)} disabled={!table.getCanPreviousPage()}><ChevronsLeft className="w-3.5 h-3.5" /></Button>
-                                <Button iconOnly variant="ghost" size="sm" aria-label="Previous page" onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()}><ChevronLeft className="w-3.5 h-3.5" /></Button>
-                                <span className="unit-label text-ink-dim px-2">{pageIndex + 1} / {table.getPageCount() || 1}</span>
-                                <Button iconOnly variant="ghost" size="sm" aria-label="Next page" onClick={() => table.nextPage()} disabled={!table.getCanNextPage()}><ChevronRight className="w-3.5 h-3.5" /></Button>
-                                <Button iconOnly variant="ghost" size="sm" aria-label="Last page" onClick={() => table.setPageIndex(table.getPageCount() - 1)} disabled={!table.getCanNextPage()}><ChevronsRight className="w-3.5 h-3.5" /></Button>
+                                <Button iconOnly variant="ghost" size="sm" aria-label="First page" onClick={() => setPage(0)} disabled={pageIndex === 0}><ChevronsLeft className="w-3.5 h-3.5" /></Button>
+                                <Button iconOnly variant="ghost" size="sm" aria-label="Previous page" onClick={() => setPage(pageIndex - 1)} disabled={pageIndex === 0}><ChevronLeft className="w-3.5 h-3.5" /></Button>
+                                <span className="unit-label text-ink-dim px-2">{pageIndex + 1} / {pageCount}</span>
+                                <Button iconOnly variant="ghost" size="sm" aria-label="Next page" onClick={() => setPage(pageIndex + 1)} disabled={!hasNext}><ChevronRight className="w-3.5 h-3.5" /></Button>
+                                <Button iconOnly variant="ghost" size="sm" aria-label="Last page" onClick={() => setPage(pageCount - 1)} disabled={!hasNext}><ChevronsRight className="w-3.5 h-3.5" /></Button>
                             </div>
-                            <Select aria-label="Rows per page" value={pageSize} onChange={e => table.setPageSize(Number(e.target.value))} className="w-28">
+                            <Select aria-label="Rows per page" value={pageSize} onChange={e => resize(Number(e.target.value))} className="w-28">
                                 {[20, 50, 100].map(s => <option key={s} value={s}>{s} a page</option>)}
                             </Select>
                         </div>
@@ -523,7 +512,11 @@ export function TransactionsPage() {
                 )}
             </div>
 
-            <TidySheet isOpen={tidyOpen} onClose={() => setTidyOpen(false)} />
+            {tidy !== 'unused' && (
+                <Suspense fallback={null}>
+                    <TidySheet isOpen={tidy === 'open'} onClose={() => setTidy('closed')} />
+                </Suspense>
+            )}
             <TransactionModal
                 isOpen={showModal}
                 onClose={() => { setShowModal(false); setEditingTransaction(null); }}

@@ -1,4 +1,8 @@
-import { QueryClient } from '@tanstack/react-query';
+import { notifyManager, QueryClient } from '@tanstack/react-query';
+
+// The default waits for a timer, so a save would draw the page twice: once for
+// its toast, then again for its data.
+notifyManager.setScheduler(queueMicrotask);
 
 export const queryClient = new QueryClient({
     defaultOptions: {

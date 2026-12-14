@@ -148,6 +148,7 @@ export function AgentSection({ agent }: { agent: AgentAccess }) {
                     <p className="text-ink-dim text-body">Copy it now. Only a fingerprint of it is stored, so it can’t be shown again.</p>
                     <CopyField id="agent-new-key" label="Key" value={newKey ?? ''} hint="In the agent’s settings, choose API key or a request header named x-api-key, and paste it there." />
                     <CopyField id="agent-connection" label="Address and key together" value={newKey ? connection(agent.url, newKey) : ''} hint="For an orchestrator or app that takes MCP servers as JSON. It includes the key." />
+                    <p className="text-label text-ink-faint">In Claude, open the connector’s tool permissions and set the tools you trust to Always allow, or it asks before each one.</p>
                     <Button variant="primary" className="w-full" onClick={() => setNewKey(null)}>I’ve saved it</Button>
                 </div>
             </Sheet>

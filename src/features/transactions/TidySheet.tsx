@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { format, parseISO } from 'date-fns';
+import type { Transaction } from '@/shared/types';
 import { useApp } from '@/shared/context/AppContext';
 import { useAuth } from '@/shared/context/AuthContext';
 import { useBackup } from '@/shared/context/BackupContext';
@@ -10,6 +11,8 @@ import { duplicateGroups, mergeCopies, tidyCandidates } from '@/features/transac
 import { Sheet } from '@/shared/ui/Sheet';
 import { Button } from '@/shared/ui/Button';
 import { Money } from '@/shared/ui/Money';
+
+const NONE: Transaction[] = [];
 
 interface Fix {
     id: string;
@@ -29,7 +32,7 @@ export function TidySheet({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
     const ai = useAiReady();
     const names = useMemo(() => new Map(categories.map(c => [c.id, c.name])), [categories]);
 
-    const visible = useMemo(() => (isIncomeLocked ? transactions.filter(t => t.type !== 'income') : transactions), [transactions, isIncomeLocked]);
+    const visible = useMemo(() => (!isOpen ? NONE : isIncomeLocked ? transactions.filter(t => t.type !== 'income') : transactions), [isOpen, transactions, isIncomeLocked]);
     const byId = useMemo(() => new Map(visible.map(t => [t.id, t])), [visible]);
     const groups = useMemo(() => duplicateGroups(visible), [visible]);
     const candidates = useMemo(() => tidyCandidates(visible, categories), [visible, categories]);

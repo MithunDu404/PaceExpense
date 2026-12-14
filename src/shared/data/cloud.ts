@@ -1,12 +1,14 @@
 import { supabase } from '@/shared/lib/supabase';
 import { isNetworkError, NO_CONNECTION } from '@/shared/lib/network';
 import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
-import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type AgentAccess, type DataLayer, type RestoreData } from '@/shared/data/types';
+import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type AgentAccess, type DataLayer, type RestoreData, type UserData } from '@/shared/data/types';
+import { savedCopy } from '@/shared/data/savedCopy';
 import {
-    fromBudget, fromCategory, fromGoal, fromSettings, fromTransaction, toBudget, toCategory, toGoal, toSettings, toTransaction,
+    fromBudget, fromCategory, fromGoal, fromSettings, fromTransaction, toBudget, toCategory, toGoal, toSettings, toTransactions,
+    type GoalRow, type Row, type SettingsRow, type TransactionColumns,
 } from '@/shared/data/rows';
 
-export { DEFAULT_CATEGORIES };
+export { DEFAULT_CATEGORIES, savedCopy };
 
 export class DataError extends Error {
     constructor(operation: string, cause: { message: string }) {
@@ -19,25 +21,6 @@ function check(operation: string, error: { message: string } | null): void {
     if (error) throw new DataError(operation, error);
 }
 
-// PostgREST caps every select at the project's max-rows setting (1000 by
-// default) and returns the truncated set without an error, so lists that can
-// grow are read page by page until a short page comes back.
-const PAGE_SIZE = 1000;
-
-async function fetchAllPages<T>(
-    operation: string,
-    page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
-): Promise<T[]> {
-    const rows: T[] = [];
-    for (let from = 0; ; from += PAGE_SIZE) {
-        const { data, error } = await page(from, from + PAGE_SIZE - 1);
-        check(operation, error);
-        const batch = data ?? [];
-        rows.push(...batch);
-        if (batch.length < PAGE_SIZE) return rows;
-    }
-}
-
 // ─── New user initialization ───────────────────────────────────────────────
 // Keyed in-flight guard: React StrictMode double-invokes mount effects in
 // dev, which used to race two overlapping calls past the "already seeded?"
@@ -45,7 +28,7 @@ async function fetchAllPages<T>(
 // This collapses concurrent calls for the same user into one shared promise.
 const initializeInFlight = new Map<string, Promise<void>>();
 
-export async function initializeUserData(userId: string): Promise<void> {
+async function initializeUserData(userId: string): Promise<void> {
     const inFlight = initializeInFlight.get(userId);
     if (inFlight) return inFlight;
 
@@ -85,21 +68,40 @@ async function seedUserData(userId: string): Promise<void> {
     }
 }
 
-// ─── Transactions ──────────────────────────────────────────────────────────
-export async function getTransactions(userId: string): Promise<Transaction[]> {
-    const rows = await fetchAllPages('Loading transactions', (from, to) =>
-        supabase
-            .from('transactions')
-            .select('*')
-            .eq('user_id', userId)
-            .order('date', { ascending: false })
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: true })
-            .range(from, to),
-    );
-    return rows.map(toTransaction);
+// ─── Reading ──────────────────────────────────────────────────────────────
+interface DataReply {
+    revision: number;
+    settings: SettingsRow | null;
+    categories: Row<'categories'>[];
+    budgets: Row<'budgets'>[];
+    goals: GoalRow[];
+    transactions: TransactionColumns;
 }
 
+async function readAll(known: number | null): Promise<DataReply | null> {
+    const { data, error } = await supabase.rpc('my_data', known === null ? {} : { p_known: known });
+    check('Loading your data', error);
+    const reply = data as unknown as DataReply | Pick<DataReply, 'revision'>;
+    return 'transactions' in reply ? reply : null;
+}
+
+export async function loadUserData(userId: string, known: number | null): Promise<UserData | null> {
+    let reply = await readAll(known);
+    if (reply && (!reply.settings || reply.categories.length === 0)) {
+        await initializeUserData(userId);
+        reply = await readAll(null);
+    }
+    return reply && {
+        revision: reply.revision,
+        transactions: toTransactions(reply.transactions),
+        categories: reply.categories.map(toCategory),
+        budgets: reply.budgets.map(toBudget),
+        goals: reply.goals.map(toGoal),
+        settings: reply.settings ? toSettings(reply.settings) : DEFAULT_SETTINGS,
+    };
+}
+
+// ─── Transactions ──────────────────────────────────────────────────────────
 export async function saveTransaction(userId: string, transaction: Transaction): Promise<void> {
     const { error } = await supabase.from('transactions').upsert({ user_id: userId, ...fromTransaction(transaction) });
     check('Saving transaction', error);
@@ -128,19 +130,6 @@ export async function deleteTransactions(userId: string, ids: string[]): Promise
 }
 
 // ─── Categories ───────────────────────────────────────────────────────────
-export async function getCategories(userId: string): Promise<Category[]> {
-    const rows = await fetchAllPages('Loading categories', (from, to) =>
-        supabase
-            .from('categories')
-            .select('*')
-            .eq('user_id', userId)
-            .order('created_at', { ascending: true })
-            .order('id', { ascending: true })
-            .range(from, to),
-    );
-    return rows.map(toCategory);
-}
-
 export async function saveCategory(userId: string, category: Category): Promise<void> {
     const { error } = await supabase.from('categories').upsert({ user_id: userId, ...fromCategory(category) });
     check('Saving category', error);
@@ -152,19 +141,6 @@ export async function deleteCategory(_userId: string, id: string, moveTo?: strin
 }
 
 // ─── Budgets ──────────────────────────────────────────────────────────────
-export async function getBudgets(userId: string): Promise<Budget[]> {
-    const rows = await fetchAllPages('Loading budgets', (from, to) =>
-        supabase
-            .from('budgets')
-            .select('*')
-            .eq('user_id', userId)
-            .order('created_at', { ascending: true })
-            .order('id', { ascending: true })
-            .range(from, to),
-    );
-    return rows.map(toBudget);
-}
-
 export async function saveBudget(userId: string, budget: Budget): Promise<void> {
     const { error } = await supabase.from('budgets').upsert({ user_id: userId, ...fromBudget(budget) });
     check('Saving budget', error);
@@ -180,36 +156,12 @@ export async function deleteBudget(userId: string, id: string): Promise<void> {
 }
 
 // ─── Settings ─────────────────────────────────────────────────────────────
-export async function getSettings(userId: string): Promise<AppSettings> {
-    const { data, error } = await supabase
-        .from('settings')
-        .select('*')
-        .eq('user_id', userId)
-        .maybeSingle();
-    check('Loading settings', error);
-
-    return data ? toSettings(data) : DEFAULT_SETTINGS;
-}
-
 export async function saveSettings(userId: string, settings: AppSettings): Promise<void> {
     const { error } = await supabase.from('settings').upsert({ user_id: userId, ...fromSettings(settings), updated_at: new Date().toISOString() });
     check('Saving settings', error);
 }
 
 // ─── Goals ─────────────────────────────────────────────────────────────
-export async function getGoals(userId: string): Promise<Goal[]> {
-    const rows = await fetchAllPages('Loading goals', (from, to) =>
-        supabase
-            .from('goals')
-            .select('*')
-            .eq('user_id', userId)
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: true })
-            .range(from, to),
-    );
-    return rows.map(toGoal);
-}
-
 export async function saveGoal(userId: string, goal: Goal): Promise<void> {
     const { error } = await supabase.from('goals').upsert({ user_id: userId, ...fromGoal(goal) });
     check('Saving goal', error);
@@ -337,22 +289,18 @@ export const agentAccess: AgentAccess | null = {
 };
 
 const _dataLayerCheck: DataLayer = {
-    initializeUserData,
-    getTransactions,
+    loadUserData,
+    savedCopy,
     saveTransaction,
     addTransactions,
     saveTransactions,
     deleteTransactions,
-    getCategories,
     saveCategory,
     deleteCategory,
-    getBudgets,
     saveBudget,
     deleteBudget,
-    getGoals,
     saveGoal,
     deleteGoal,
-    getSettings,
     saveSettings,
     saveCycleStart,
     restoreUserData,

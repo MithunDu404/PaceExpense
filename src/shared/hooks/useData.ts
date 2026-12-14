@@ -16,6 +16,17 @@ export function useFormatCurrency({ always = false }: { always?: boolean } = {})
     }, [currency, currencySymbol, masked]);
 }
 
+// What search looks at, kept per entry: joining it up again for every key typed is what made search slow.
+const searchTexts = new WeakMap<Transaction, { category: string | undefined; text: string }>();
+
+function searchText(t: Transaction, category: string | undefined): string {
+    const known = searchTexts.get(t);
+    if (known && known.category === category) return known.text;
+    const text = [t.description, t.notes, category, ...(t.tags ?? [])].join(' ').toLowerCase();
+    searchTexts.set(t, { category, text });
+    return text;
+}
+
 export function useFilteredTransactions(filters: {
     search?: string;
     type?: string;
@@ -31,7 +42,7 @@ export function useFilteredTransactions(filters: {
         const words = (filters.search ?? '').toLowerCase().split(/\s+/).filter(Boolean);
         return transactions.filter((t: Transaction) => {
             if (words.length > 0) {
-                const text = [t.description, t.notes, names.get(t.categoryId), ...(t.tags ?? [])].join(' ').toLowerCase();
+                const text = searchText(t, names.get(t.categoryId));
                 const amount = String(t.amount);
                 if (!words.every(w => text.includes(w) || amount.startsWith(w.replace(/,/g, '')))) return false;
             }

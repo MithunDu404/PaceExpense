@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useApp } from '@/shared/context/AppContext';
 import { useAuth } from '@/shared/context/AuthContext';
@@ -7,14 +7,13 @@ import { useToday } from '@/shared/hooks/useToday';
 import { restoreUserData } from '@/shared/data/db';
 import { DEFAULT_CATEGORIES } from '@/shared/data/types';
 import { FEATURES } from '@/shared/lib/mode';
-import {
-    addSnapshot, getBackupHandle, listSnapshots, readSnapshot, setBackupHandle,
-    type Snapshot, type SnapshotReason,
-} from '@/shared/data/backupStore';
+import type { Snapshot, SnapshotReason } from '@/shared/data/backupStore';
 import {
     backupDue, backupFileName, buildBackup, fingerprint, mergeBackup, onlyInFile, validateBackup,
     type Backup, type BackupData, type BackupRecord,
 } from '@/shared/lib/backup';
+
+const store = () => import('@/shared/data/backupStore');
 
 const LAST_KEY = 'pace-last-backup';
 const AUTO_NAME = 'pace-backup.json';
@@ -98,7 +97,7 @@ const sameCategories = (categories: BackupData['categories']) => categories.leng
  * daily snapshot on the device, asks the browser not to evict storage, and
  * restores (replacing, with Undo) or merges a backup. */
 export function BackupProvider({ children }: { children: ReactNode }) {
-    const { transactions, categories, budgets, goals, settings, isLoading, loadError, reloadError, refreshData, addToast } = useApp();
+    const { transactions, categories, budgets, goals, settings, isLoading, loadError, reloadError, isCurrent, refreshData, addToast } = useApp();
     const { user } = useAuth();
     const today = useToday();
 
@@ -111,10 +110,12 @@ export function BackupProvider({ children }: { children: ReactNode }) {
     const [busy, setBusy] = useState(false);
 
     const data = useMemo<BackupData>(() => ({ transactions, categories, budgets, goals, settings }), [transactions, categories, budgets, goals, settings]);
-    const fp = useMemo(() => fingerprint(data), [data]);
-    // A failed read leaves old or empty lists behind, which must never be backed up.
-    const ready = !isLoading && !loadError && !reloadError && !!user;
+    // A read that failed or is still on its way leaves old or empty lists, which must never be backed up.
+    const ready = isCurrent && !isLoading && !loadError && !reloadError && !!user;
     const entries = transactions.length + budgets.length + goals.length;
+    // Reading every entry takes a moment, so it waits until a change is on screen.
+    const settled = useDeferredValue(useMemo(() => ({ data, ready, entries }), [data, ready, entries]));
+    const fp = useMemo(() => fingerprint(settled.data), [settled.data]);
 
     const markBackedUp = useCallback((at: Date, print: string) => {
         const record = { at: at.toISOString(), fingerprint: print };
@@ -129,23 +130,26 @@ export function BackupProvider({ children }: { children: ReactNode }) {
         setPersisted(isPersisted);
     }, []);
 
-    const refreshSnapshots = useCallback(async () => setSnapshots(await listSnapshots()), []);
+    const refreshSnapshots = useCallback(async () => setSnapshots(await (await store()).listSnapshots()), []);
 
     const snapshot = useCallback(async (reason: SnapshotReason, protect?: number) => {
+        if (!ready) throw new Error("Your data isn't up to date yet. Try again in a moment.");
         if (entries === 0 && sameCategories(data.categories)) return null;
-        const id = await addSnapshot(buildBackup(data), reason, fp, protect);
+        const id = await (await store()).addSnapshot(buildBackup(data), reason, fingerprint(data), protect);
         await refreshSnapshots();
         return id;
-    }, [data, entries, fp, refreshSnapshots]);
+    }, [data, ready, entries, refreshSnapshots]);
 
     // Once loaded: find the remembered backup file, read storage state, ask
     // the browser to keep storage (Chrome decides silently; Firefox asks), and
     // take today's snapshot if the data moved since the last one.
     const started = useRef(false);
     useEffect(() => {
-        if (!ready || started.current) return;
+        if (!settled.ready || started.current) return;
         started.current = true;
+        const { data } = settled;
         void (async () => {
+            const { addSnapshot, getBackupHandle, listSnapshots } = await store();
             const saved = (await getBackupHandle()) as PermissionedHandle | null;
             if (saved) {
                 setHandle(saved);
@@ -165,16 +169,16 @@ export function BackupProvider({ children }: { children: ReactNode }) {
                 setSnapshots(list);
             }
         })().catch(err => addToast(`Couldn't check your backups: ${message(err)}`, 'error'));
-    }, [ready, data, fp, refreshStorage, addToast]);
+    }, [settled, fp, refreshStorage, addToast]);
 
     // Keep the backup file current: write a couple of seconds after the data
     // settles, so a burst of edits writes once. An empty app never replaces it.
     const failed = useRef(false);
     useEffect(() => {
-        if (!ready || !handle || permission !== 'granted' || last?.fingerprint === fp || entries === 0) return;
+        if (!settled.ready || !handle || permission !== 'granted' || last?.fingerprint === fp || settled.entries === 0) return;
         const timer = setTimeout(() => {
             const at = new Date();
-            writeFile(handle, JSON.stringify(buildBackup(data, at), null, 2))
+            writeFile(handle, JSON.stringify(buildBackup(settled.data, at), null, 2))
                 .then(() => {
                     failed.current = false;
                     markBackedUp(at, fp);
@@ -187,10 +191,11 @@ export function BackupProvider({ children }: { children: ReactNode }) {
                 });
         }, 2000);
         return () => clearTimeout(timer);
-    }, [ready, handle, permission, last, fp, data, entries, markBackedUp, addToast]);
+    }, [settled, handle, permission, last, fp, markBackedUp, addToast]);
 
     const backUpNow = useCallback(async () => {
         const at = new Date();
+        const fp = fingerprint(data);
         const text = JSON.stringify(buildBackup(data, at), null, 2);
         const name = backupFileName(at);
         setBusy(true);
@@ -226,7 +231,7 @@ export function BackupProvider({ children }: { children: ReactNode }) {
         } finally {
             setBusy(false);
         }
-    }, [data, entries, fp, handle, permission, markBackedUp, addToast]);
+    }, [data, entries, handle, permission, markBackedUp, addToast]);
 
     const startAutoFile = useCallback(async () => {
         const pick = savePicker();
@@ -246,14 +251,14 @@ export function BackupProvider({ children }: { children: ReactNode }) {
             const at = new Date();
             try {
                 await writeFile(picked, JSON.stringify(buildBackup(data, at), null, 2));
-                await setBackupHandle(picked);
+                await (await store()).setBackupHandle(picked);
             } catch (err) {
                 addToast(`Couldn't write ${picked.name}: ${message(err)}`, 'error');
                 return;
             }
             setHandle(picked);
             setPermission('granted');
-            markBackedUp(at, fp);
+            markBackedUp(at, fingerprint(data));
             addToast(`Backing up to ${picked.name} after every change.`);
         };
         let extra: number;
@@ -272,7 +277,7 @@ export function BackupProvider({ children }: { children: ReactNode }) {
             return;
         }
         await start();
-    }, [data, entries, fp, markBackedUp, addToast]);
+    }, [data, entries, markBackedUp, addToast]);
 
     const reconnectAutoFile = useCallback(async () => {
         if (!handle) return;
@@ -282,7 +287,7 @@ export function BackupProvider({ children }: { children: ReactNode }) {
     }, [handle, addToast]);
 
     const stopAutoFile = useCallback(async () => {
-        await setBackupHandle(null);
+        await (await store()).setBackupHandle(null);
         setHandle(null);
         setPermission(null);
         addToast('Automatic backup stopped. The file stays where it is.', 'info');
@@ -333,7 +338,7 @@ export function BackupProvider({ children }: { children: ReactNode }) {
     }, [user, settings, data, snapshot, refreshData, addToast]);
 
     const restoreSnapshot = useCallback(async (id: number) => {
-        const result = validateBackup(JSON.parse(await readSnapshot(id)));
+        const result = validateBackup(JSON.parse(await (await store()).readSnapshot(id)));
         if (!result.ok) {
             addToast(`That snapshot can't be read: ${result.reason}`, 'error');
             return false;
@@ -345,19 +350,18 @@ export function BackupProvider({ children }: { children: ReactNode }) {
         restoreSnapshotRef.current = restoreSnapshot;
     }, [restoreSnapshot]);
 
-    const autoFile: AutoFileState = handle ? { name: handle.name, state: permission === 'granted' ? 'on' : 'needs-permission' } : null;
-    const due = ready && autoFile?.state !== 'on' && backupDue(last, fp, entries, today);
+    const autoFile = useMemo<AutoFileState>(() => handle && { name: handle.name, state: permission === 'granted' ? 'on' : 'needs-permission' }, [handle, permission]);
+    const due = settled.ready && autoFile?.state !== 'on' && backupDue(last, fp, settled.entries, today);
 
-    return (
-        <BackupContext.Provider
-            value={{
-                last, due, autoFile, canAutoFile: !!savePicker(), persisted, usage, snapshots, busy,
-                backUpNow, startAutoFile, reconnectAutoFile, stopAutoFile, askPersist, snapshot, restore, restoreSnapshot,
-            }}
-        >
-            {children}
-        </BackupContext.Provider>
-    );
+    const value = useMemo(() => ({
+        last, due, autoFile, canAutoFile: !!savePicker(), persisted, usage, snapshots, busy,
+        backUpNow, startAutoFile, reconnectAutoFile, stopAutoFile, askPersist, snapshot, restore, restoreSnapshot,
+    }), [
+        last, due, autoFile, persisted, usage, snapshots, busy,
+        backUpNow, startAutoFile, reconnectAutoFile, stopAutoFile, askPersist, snapshot, restore, restoreSnapshot,
+    ]);
+
+    return <BackupContext.Provider value={value}>{children}</BackupContext.Provider>;
 }
 
 export function useBackup(): BackupContextType {

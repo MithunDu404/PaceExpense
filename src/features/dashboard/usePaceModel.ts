@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
-import { format, parseISO } from 'date-fns';
+import { format } from 'date-fns';
 import { useApp } from '@/shared/context/AppContext';
 import { useToday } from '@/shared/hooks/useToday';
-import { dayOfPeriod, inPeriod, periodLabel, periodLength, periodOf, periodStart } from '@/shared/lib/cycle';
+import { dayOfPeriod, inPeriod, periodBounds, periodLabel, periodLength, periodOf, periodStart } from '@/shared/lib/cycle';
+import { dayNumber, newestFirst } from '@/shared/lib/days';
 import { resolveTransactionBudget } from '@/shared/lib/budgets';
 import { addMoney, subtractMoney, sumMoney } from '@/shared/lib/money';
 import { categoryCodes } from '@/shared/lib/categoryCode';
@@ -74,6 +75,7 @@ export function usePaceModel(): PaceModel {
         const budgetIds = new Set(monthBudgets.map(b => b.id));
         const monthTx = transactions.filter(t => within(t.date));
 
+        const firstDay = dayNumber(periodBounds(monthKey, startDay).from);
         const daily = Array.from({ length: daysInMonth }, () => 0);
         const spentByBudget = new Map<string, number>();
         const income: number[] = [];
@@ -87,8 +89,8 @@ export function usePaceModel(): PaceModel {
             const budgetId = resolveTransactionBudget(t, monthBudgets, startDay);
             if (!budgetId || !budgetIds.has(budgetId)) continue;
             spentByBudget.set(budgetId, addMoney(spentByBudget.get(budgetId) ?? 0, t.amount));
-            const d = dayOfPeriod(parseISO(t.date.slice(0, 10)), monthKey, startDay);
-            daily[d - 1] = addMoney(daily[d - 1], t.amount);
+            const d = dayNumber(t.date) - firstDay;
+            daily[d] = addMoney(daily[d], t.amount);
         }
 
         const cumulative: number[] = [];
@@ -128,7 +130,7 @@ export function usePaceModel(): PaceModel {
 
         const recent = transactions
             .filter(t => t.type === 'expense' || !isIncomeLocked)
-            .sort((a, b) => b.date.localeCompare(a.date))
+            .sort(newestFirst)
             .slice(0, 6)
             .map(t => {
                 const category = categoryById.get(t.categoryId);

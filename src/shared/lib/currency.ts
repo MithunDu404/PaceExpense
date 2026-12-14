@@ -20,6 +20,18 @@ export function localeForCurrency(code: string): string {
     return CURRENCIES.find(c => c.code === code)?.locale ?? 'en-US';
 }
 
+// Making a formatter costs far more than using one, and a screen shows dozens of amounts.
+const formatters = new Map<string, Intl.NumberFormat>();
+
+function formatterFor(currency: string): Intl.NumberFormat {
+    let formatter = formatters.get(currency);
+    if (!formatter) {
+        formatter = new Intl.NumberFormat(localeForCurrency(currency), { style: 'currency', currency, currencyDisplay: 'narrowSymbol' });
+        formatters.set(currency, formatter);
+    }
+    return formatter;
+}
+
 export interface MoneyParts {
     /** "−" (U+2212) for negatives, "+" when a sign is requested for positives, else "". */
     sign: string;
@@ -38,12 +50,7 @@ export function formatMoneyParts(
     currency: string,
     options: { signed?: boolean; trimZero?: boolean } = {},
 ): MoneyParts {
-    const formatter = new Intl.NumberFormat(localeForCurrency(currency), {
-        style: 'currency',
-        currency,
-        currencyDisplay: 'narrowSymbol',
-    });
-    const parts = formatter.formatToParts(Math.abs(amount));
+    const parts = formatterFor(currency).formatToParts(Math.abs(amount));
     let symbol = '';
     let whole = '';
     let fraction = '';

@@ -20,6 +20,21 @@ function checkSupabaseEnv(mode: string) {
   }
 }
 
+/** Lets the browser fetch the text fonts, and reach Supabase, before it has read the CSS and the script. */
+function headHints(supabaseUrl?: string): PluginOption {
+  return {
+    name: 'pace-head-hints',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (_html, { bundle }) => [
+        ...Object.keys(bundle ?? {}).filter(f => /plex-sans-latin(-ext)?-wght-normal.*\.woff2$/.test(f))
+          .map(f => ({ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', href: `/${f}`, crossorigin: '' }, injectTo: 'head' as const })),
+        ...(supabaseUrl ? [{ tag: 'link', attrs: { rel: 'preconnect', href: supabaseUrl, crossorigin: '' }, injectTo: 'head-prepend' as const }] : []),
+      ],
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => {
   const isOffline = mode === 'offline';
@@ -27,17 +42,18 @@ export default defineConfig(({ mode, command }) => {
 
   const manualChunks: Record<string, string[]> = isOffline
     ? {
-        tanstack: ['@tanstack/react-table', '@tanstack/react-query'],
+        tanstack: ['@tanstack/react-query'],
         dexie: ['dexie'],
       }
     : {
         supabase: ['@supabase/supabase-js'],
-        tanstack: ['@tanstack/react-table', '@tanstack/react-query'],
+        tanstack: ['@tanstack/react-query'],
       };
 
   const plugins: PluginOption[] = [
     react(),
     tailwindcss(),
+    headHints(isOffline ? undefined : loadEnv(mode, __dirname, 'VITE_').VITE_SUPABASE_URL),
   ];
 
   plugins.push(
@@ -61,7 +77,9 @@ export default defineConfig(({ mode, command }) => {
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // Alphabets the app itself never shows; a browser that meets one fetches it then.
+        globIgnores: ['**/*-{cyrillic,cyrillic-ext,greek,vietnamese}-*'],
       },
     })
   );

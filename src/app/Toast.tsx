@@ -1,5 +1,5 @@
 import { useState, type AnimationEvent } from 'react';
-import { useApp, type Toast } from '@/shared/context/AppContext';
+import { useToasts, type Toast } from '@/shared/context/AppContext';
 import { CheckCircle2, XCircle, Info, X } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 
@@ -9,7 +9,7 @@ interface Shown {
 }
 
 export function ToastContainer() {
-    const { toasts, removeToast } = useApp();
+    const { toasts, removeToast } = useToasts();
     // Toasts that left the context stay on screen until their exit animation ends.
     const [seen, setSeen] = useState(toasts);
     const [shown, setShown] = useState<Shown[]>(() => toasts.map(toast => ({ toast, leaving: false })));

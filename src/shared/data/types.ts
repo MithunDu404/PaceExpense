@@ -36,6 +36,17 @@ export interface RestoreData {
     settings: AppSettings;
 }
 
+/** Everything a user has. `revision` moves with every change, wherever it was made. */
+export interface UserData extends RestoreData {
+    revision: number;
+}
+
+export interface SavedCopy {
+    read(userId: string): Promise<UserData | null>;
+    write(userId: string, data: UserData): Promise<void>;
+    clear(): Promise<void>;
+}
+
 export interface AgentKey {
     id: string;
     name: string;
@@ -65,25 +76,23 @@ export interface AgentAccess {
 }
 
 export interface DataLayer {
-    initializeUserData(userId: string): Promise<void>;
-    getTransactions(userId: string): Promise<Transaction[]>;
+    /** Everything in one read, with the defaults added on a first run. Null when nothing changed since `known`. */
+    loadUserData(userId: string, known: number | null): Promise<UserData | null>;
+    /** What to show while the first read is on its way; null where reading is already instant. */
+    savedCopy: SavedCopy | null;
     saveTransaction(userId: string, transaction: Transaction): Promise<void>;
     /** New entries in one go: all or none. The last one counts as the newest. */
     addTransactions(userId: string, transactions: Transaction[]): Promise<void>;
     /** Changes to existing entries in one go: all or none. */
     saveTransactions(userId: string, transactions: Transaction[]): Promise<void>;
     deleteTransactions(userId: string, ids: string[]): Promise<void>;
-    getCategories(userId: string): Promise<Category[]>;
     saveCategory(userId: string, category: Category): Promise<void>;
     /** Its entries, budgets and goals move to another category, or go on without one. */
     deleteCategory(userId: string, id: string, moveTo?: string): Promise<void>;
-    getBudgets(userId: string): Promise<Budget[]>;
     saveBudget(userId: string, budget: Budget): Promise<void>;
     deleteBudget(userId: string, id: string): Promise<void>;
-    getGoals(userId: string): Promise<Goal[]>;
     saveGoal(userId: string, goal: Goal): Promise<void>;
     deleteGoal(userId: string, id: string): Promise<void>;
-    getSettings(userId: string): Promise<AppSettings>;
     saveSettings(userId: string, settings: AppSettings): Promise<void>;
     /** A new month start day together with the monthly budgets it moves. */
     saveCycleStart(userId: string, settings: AppSettings, budgets: Budget[]): Promise<void>;

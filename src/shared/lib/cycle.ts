@@ -1,4 +1,5 @@
-import { addDays, addMonths, differenceInCalendarDays, differenceInCalendarMonths, endOfDay, format, parseISO } from 'date-fns';
+import { addDays, differenceInCalendarDays, differenceInCalendarMonths, endOfDay, format, parseISO } from 'date-fns';
+import { dayFromNumber, dayKeyOf, dayNumber } from '@/shared/lib/days';
 
 /** A budgeting month runs from `startDay` (1–28, usually payday) to the day
  * before the next one. Its key is the 'yyyy-MM' of the month it starts in, so
@@ -10,9 +11,13 @@ export function clampStartDay(day: number): number {
     return Math.min(MAX_START_DAY, Math.max(1, Math.round(day) || 1));
 }
 
-const ymd = (date: Date) => format(date, 'yyyy-MM-dd');
+const monthKey = (year: number, month: number) => dayKeyOf(year, month, 1).slice(0, 7);
 
-export const shiftPeriod = (key: string, by: number) => format(addMonths(parseISO(`${key}-01`), by), 'yyyy-MM');
+export function shiftPeriod(key: string, by: number): string {
+    const [year, month] = key.split('-').map(Number);
+    const months = year * 12 + month - 1 + by;
+    return monthKey(Math.floor(months / 12), (months % 12) + 1);
+}
 
 export function periodStart(key: string, startDay: number): Date {
     const [y, m] = key.split('-').map(Number);
@@ -24,7 +29,7 @@ export function periodEnd(key: string, startDay: number): Date {
 }
 
 export function periodOf(date: Date, startDay: number): string {
-    const key = format(date, 'yyyy-MM');
+    const key = monthKey(date.getFullYear(), date.getMonth() + 1);
     return date.getDate() >= startDay ? key : shiftPeriod(key, -1);
 }
 
@@ -39,10 +44,10 @@ export function dayOfPeriod(date: Date, key: string, startDay: number): number {
 
 /** Inclusive 'yyyy-MM-dd' bounds, optionally cut after the first `upToDay` days. */
 export function periodBounds(key: string, startDay: number, upToDay: number | null = null): { from: string; to: string } {
-    const start = periodStart(key, startDay);
-    const end = periodEnd(key, startDay);
-    const cut = upToDay === null ? end : addDays(start, upToDay - 1);
-    return { from: ymd(start), to: ymd(cut < end ? cut : end) };
+    const from = dayKeyOf(Number(key.slice(0, 4)), Number(key.slice(5, 7)), startDay);
+    const next = shiftPeriod(key, 1);
+    const end = dayNumber(dayKeyOf(Number(next.slice(0, 4)), Number(next.slice(5, 7)), startDay)) - 1;
+    return { from, to: dayFromNumber(upToDay === null ? end : Math.min(end, dayNumber(from) + upToDay - 1)) };
 }
 
 /** A filter for 'yyyy-MM-dd…' date strings inside the period (or its first `upToDay` days). */

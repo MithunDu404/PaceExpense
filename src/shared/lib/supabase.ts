@@ -11,4 +11,6 @@ if (!supabaseUrl || !supabaseAnonKey) {
     );
 }
 
-export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey);
+export const SESSION_KEY = 'pace-session';
+
+export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, { auth: { storageKey: SESSION_KEY } });

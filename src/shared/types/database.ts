@@ -177,6 +177,21 @@ export type Database = {
         }
         Relationships: []
       }
+      data_revisions: {
+        Row: {
+          revision: number
+          user_id: string
+        }
+        Insert: {
+          revision: number
+          user_id: string
+        }
+        Update: {
+          revision?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
       goals: {
         Row: {
           category_id: string | null
@@ -333,6 +348,10 @@ export type Database = {
         Args: { p_id: string; p_move_to?: string }
         Returns: undefined
       }
+      my_data: {
+        Args: { p_known?: number }
+        Returns: Json
+      }
       restore_user_data: {
         Args: { p_data: Json }
         Returns: undefined
@@ -340,6 +359,10 @@ export type Database = {
       save_cycle_start: {
         Args: { p_budgets: Json; p_settings: Json }
         Returns: undefined
+      }
+      user_data: {
+        Args: { p_for_agent?: boolean; p_known?: number; p_user: string }
+        Returns: Json
       }
       undo_agent_change: {
         Args: { p_id?: string; p_user: string }

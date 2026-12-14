@@ -90,7 +90,7 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
         const at = parseISO(day);
         return at >= start && at <= end;
     };
-    const activeBudgets = form.type === 'expense' && form.date
+    const activeBudgets = isOpen && form.type === 'expense' && form.date
         ? budgets.filter(b => coversDate(b, form.date) || b.id === form.budgetId)
         : [];
 

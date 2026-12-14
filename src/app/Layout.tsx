@@ -10,9 +10,11 @@ import { useApp } from '@/shared/context/AppContext';
 import { useTheme, type ThemePreference } from '@/shared/context/ThemeContext';
 import { FEATURES } from '@/shared/lib/mode';
 import { cn } from '@/shared/lib/cn';
+import { whenIdle } from '@/shared/lib/idle';
 import { IncomePinModal } from '@/features/settings/IncomePinModal';
 import { AddSheet } from '@/features/capture/AddSheet';
-import { QuickCapture, type CaptureStart } from '@/features/capture/QuickCapture';
+import type { CaptureStart } from '@/features/capture/QuickCapture';
+import { preloadPages } from '@/app/pages';
 import { AddEntryProvider } from '@/shared/context/AddEntryContext';
 import { AskProvider } from '@/shared/context/AskContext';
 import { useAiReady } from '@/shared/ai/aiConfig';
@@ -49,6 +51,8 @@ const themeOptions: { value: ThemePreference; label: string; icon: ReactNode }[]
 
 // Lazy: only needed once someone asks something.
 const AssistantSheet = lazy(() => import('@/features/assistant/AssistantSheet').then(m => ({ default: m.AssistantSheet })));
+const loadCapture = () => import('@/features/capture/QuickCapture');
+const QuickCapture = lazy(() => loadCapture().then(m => ({ default: m.QuickCapture })));
 
 function Wordmark() {
     return (
@@ -67,6 +71,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
     const [incomePinOpen, setIncomePinOpen] = useState(false);
     const [addOpen, setAddOpen] = useState(false);
     const [capture, setCapture] = useState<CaptureStart | null>(null);
+    const [captureUsed, setCaptureUsed] = useState(false);
     const openAdd = useCallback(() => setAddOpen(true), []);
     const [ask, setAsk] = useState<{ open: boolean; question: string | null; used: boolean }>({ open: false, question: null, used: false });
     const openAsk = useCallback((question?: string) => setAsk({ open: true, question: question ?? null, used: true }), []);
@@ -83,6 +88,12 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
         setTrackedPage(currentPage);
         if (currentPage === 'budgets' || currentPage === 'goals') setLastPlansTab(currentPage);
     }
+
+    useEffect(() => {
+        if (isLoading) return;
+        preloadPages();
+        whenIdle(() => void loadCapture().catch(err => console.warn('Tell Pace will load when it is opened instead.', err)));
+    }, [isLoading]);
 
     // "n" opens the add sheet and "/" asks Pace, from anywhere on a keyboard,
     // unless typing or a dialog is open.
@@ -193,7 +204,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
             </aside>
 
             <div className="flex-1 min-w-0 lg:ml-60 flex flex-col min-h-[100dvh]">
-                <header className="lg:hidden sticky top-0 z-30 bg-canvas/95 backdrop-blur border-b border-line px-4 h-14 flex items-center gap-2">
+                <header className="lg:hidden sticky top-0 z-30 bg-canvas border-b border-line px-4 h-14 flex items-center gap-2">
                     <Wordmark />
                     <span className="flex-1" />
                     {isLoading && <Loader2 className="w-4 h-4 text-ink-faint animate-spin" aria-label="Loading data" />}
@@ -253,11 +264,15 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
 
             <IncomePinModal isOpen={incomePinOpen} onClose={() => setIncomePinOpen(false)} />
             <SheetGuard onClose={() => setAddOpen(false)}>
-                <AddSheet isOpen={addOpen} onClose={() => setAddOpen(false)} onCapture={start => { setAddOpen(false); setCapture(start); }} />
+                <AddSheet isOpen={addOpen} onClose={() => setAddOpen(false)} onCapture={start => { setAddOpen(false); setCapture(start); setCaptureUsed(true); }} />
             </SheetGuard>
-            <SheetGuard onClose={() => setCapture(null)}>
-                <QuickCapture start={capture} onClose={() => setCapture(null)} />
-            </SheetGuard>
+            {captureUsed && (
+                <SheetGuard onClose={() => setCapture(null)}>
+                    <Suspense fallback={null}>
+                        <QuickCapture start={capture} onClose={() => setCapture(null)} />
+                    </Suspense>
+                </SheetGuard>
+            )}
             {ai.text && ask.used && (
                 <SheetGuard onClose={() => setAsk({ open: false, question: null, used: false })}>
                     <Suspense fallback={null}>
@@ -266,7 +281,7 @@ export function Layout({ children, currentPage, setCurrentPage }: LayoutProps) {
                 </SheetGuard>
             )}
 
-            <nav aria-label="Bottom" className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-canvas/95 backdrop-blur border-t border-line grid grid-cols-5 items-center px-1 pt-1.5 safe-bottom">
+            <nav aria-label="Bottom" className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-canvas border-t border-line grid grid-cols-5 items-center px-1 pt-1.5 safe-bottom">
                 {[primary[0], primary[1], null, primary[2], primary[3]].map(item => item ? (
                     <button
                         key={item.id}

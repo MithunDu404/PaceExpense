@@ -1,4 +1,5 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router';
+import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
+import { AnalyticsPage, CategoriesPage, SettingsPage, TransactionsPage } from '@/app/pages';
 import { PAGE_PATHS } from '@/app/paths';
 import { insightsSearch, spendSearch } from '@/shared/lib/searchParams';
 import { PageCrash } from '@/app/CrashScreen';
@@ -12,25 +13,25 @@ const routeTree = rootRoute.addChildren([
         getParentRoute: () => rootRoute,
         path: PAGE_PATHS.transactions,
         validateSearch: spendSearch,
-        component: lazyRouteComponent(() => import('@/features/transactions/TransactionsPage'), 'TransactionsPage'),
+        component: TransactionsPage,
     }),
     createRoute({
         getParentRoute: () => rootRoute,
         path: PAGE_PATHS.analytics,
         validateSearch: insightsSearch,
-        component: lazyRouteComponent(() => import('@/features/analytics/AnalyticsPage'), 'AnalyticsPage'),
+        component: AnalyticsPage,
     }),
     createRoute({ getParentRoute: () => rootRoute, path: PAGE_PATHS.budgets, component: BudgetsRoute }),
     createRoute({ getParentRoute: () => rootRoute, path: PAGE_PATHS.goals, component: GoalsRoute }),
     createRoute({
         getParentRoute: () => rootRoute,
         path: PAGE_PATHS.categories,
-        component: lazyRouteComponent(() => import('@/features/categories/CategoriesPage'), 'CategoriesPage'),
+        component: CategoriesPage,
     }),
     createRoute({
         getParentRoute: () => rootRoute,
         path: PAGE_PATHS.settings,
-        component: lazyRouteComponent(() => import('@/features/settings/SettingsPage'), 'SettingsPage'),
+        component: SettingsPage,
     }),
 ]);
 

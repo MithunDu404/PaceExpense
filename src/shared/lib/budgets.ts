@@ -1,6 +1,6 @@
 import { endOfDay, parseISO } from 'date-fns';
 import type { Budget, Transaction } from '@/shared/types';
-import { periodEnd, periodStart } from '@/shared/lib/cycle';
+import { periodBounds, periodEnd, periodStart } from '@/shared/lib/cycle';
 
 /** A monthly budget covers the budgeting month its `month` key names, so it
  * follows the user's pay cycle (`startDay`, from settings). */
@@ -11,6 +11,34 @@ export function budgetInterval(budget: Budget, startDay: number): { start: Date;
     return { start: periodStart(budget.month, startDay), end: periodEnd(budget.month, startDay) };
 }
 
+interface Coverage {
+    id: string;
+    from: string;
+    to: string;
+}
+
+// Looking a budget up happens for every entry, so each list of budgets is
+// sorted by category once. Lists are replaced when a budget changes, never edited.
+const coverage = new WeakMap<Budget[], { startDay: number; byCategory: Map<string, Coverage[]> }>();
+
+function coverageOf(budgets: Budget[], startDay: number): Map<string, Coverage[]> {
+    const known = coverage.get(budgets);
+    if (known?.startDay === startDay) return known.byCategory;
+    const byCategory = new Map<string, Coverage[]>();
+    for (const b of budgets) {
+        const custom = b.timelineType === 'custom' && b.startDate && b.endDate;
+        if (!custom && !b.month) continue;
+        const { from, to } = custom ? { from: b.startDate!, to: b.endDate! } : periodBounds(b.month, startDay);
+        for (const categoryId of b.categoryIds) {
+            const list = byCategory.get(categoryId);
+            if (list) list.push({ id: b.id, from, to });
+            else byCategory.set(categoryId, [{ id: b.id, from, to }]);
+        }
+    }
+    coverage.set(budgets, { startDay, byCategory });
+    return byCategory;
+}
+
 /** Effective budget for a transaction: an explicit budgetId wins; otherwise
  * the first budget (in creation order) whose categories include the
  * transaction's category and whose timeline contains its date. Income never
@@ -18,14 +46,8 @@ export function budgetInterval(budget: Budget, startDay: number): { start: Date;
 export function resolveTransactionBudget(transaction: Transaction, budgets: Budget[], startDay: number): string | undefined {
     if (transaction.budgetId) return transaction.budgetId;
     if (transaction.type !== 'expense') return undefined;
-
-    const date = parseISO(transaction.date);
-    for (const budget of budgets) {
-        if (!budget.categoryIds.includes(transaction.categoryId)) continue;
-        const { start, end } = budgetInterval(budget, startDay);
-        if (date >= start && date <= end) return budget.id;
-    }
-    return undefined;
+    const day = transaction.date.slice(0, 10);
+    return coverageOf(budgets, startDay).get(transaction.categoryId)?.find(c => day >= c.from && day <= c.to)?.id;
 }
 
 /** A budget's categories once one of them is gone: replaced by another, or dropped. */

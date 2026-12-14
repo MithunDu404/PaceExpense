@@ -1,16 +1,19 @@
 import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
+import { newestFirst } from '@/shared/lib/days';
 import { roundMoney } from '@/shared/lib/money';
 import { swapCategory } from '@/shared/lib/budgets';
 import { clampStartDay } from '@/shared/lib/cycle';
-import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type DataLayer, type RestoreData } from '@/shared/data/types';
-import { localDb } from '@/shared/data/schema';
+import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type DataLayer, type RestoreData, type UserData } from '@/shared/data/types';
+import {
+    localDb, type LocalBudgetRow, type LocalCategoryRow, type LocalGoalRow, type LocalSettingsRow, type LocalTransactionRow,
+} from '@/shared/data/schema';
 
 export { DEFAULT_CATEGORIES };
 
 // ─── In-flight seed guard ──────────────────────────────────────────────────
 const initializeInFlight = new Map<string, Promise<void>>();
 
-export async function initializeUserData(userId: string): Promise<void> {
+async function initializeUserData(userId: string): Promise<void> {
     const inFlight = initializeInFlight.get(userId);
     if (inFlight) return inFlight;
 
@@ -40,28 +43,89 @@ async function seedUserData(userId: string): Promise<void> {
     });
 }
 
-// ─── Transactions ──────────────────────────────────────────────────────────
-export async function getTransactions(userId: string): Promise<Transaction[]> {
-    const rows = await localDb.transactions.where('userId').equals(userId).toArray();
-    rows.sort((a, b) => {
-        const dateDiff = new Date(b.date).getTime() - new Date(a.date).getTime();
-        if (dateDiff !== 0) return dateDiff;
-        return (b.createdAt || '').localeCompare(a.createdAt || '');
-    });
-    return rows.map(r => ({
-        id: r.id,
-        amount: r.amount,
-        type: r.type,
-        categoryId: r.categoryId,
-        description: r.description,
-        date: r.date,
-        notes: r.notes ?? undefined,
-        tags: r.tags ?? undefined,
-        budgetId: r.budgetId ?? undefined,
-        currency: r.currency ?? undefined,
-    }));
+// ─── Reading ──────────────────────────────────────────────────────────────
+const oldestMade = (a: { createdAt: string }, b: { createdAt: string }) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0);
+
+const toTransaction = (r: LocalTransactionRow): Transaction => ({
+    id: r.id,
+    amount: r.amount,
+    type: r.type,
+    categoryId: r.categoryId,
+    description: r.description,
+    date: r.date,
+    notes: r.notes ?? undefined,
+    tags: r.tags ?? undefined,
+    budgetId: r.budgetId ?? undefined,
+    currency: r.currency ?? undefined,
+});
+
+const toCategory = (r: LocalCategoryRow): Category => ({ id: r.id, name: r.name, icon: r.icon, color: r.color, type: r.type });
+
+const toBudget = (r: LocalBudgetRow): Budget => ({
+    id: r.id,
+    name: r.name,
+    categoryIds: r.categoryIds ?? [],
+    amount: r.amount,
+    month: r.month,
+    timelineType: r.timelineType,
+    startDate: r.startDate ?? undefined,
+    endDate: r.endDate ?? undefined,
+});
+
+const toGoal = (r: LocalGoalRow): Goal => ({
+    id: r.id,
+    name: r.name,
+    targetAmount: r.targetAmount,
+    currentAmount: r.currentAmount,
+    deadline: r.deadline,
+    categoryId: r.categoryId ?? undefined,
+    status: r.status,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+});
+
+const toSettings = (r: LocalSettingsRow): AppSettings => ({
+    currency: r.currency,
+    currencySymbol: r.currencySymbol,
+    theme: 'dark',
+    monthlyIncomeGoal: r.monthlyIncomeGoal,
+    incomePinEnabled: r.incomePinEnabled ?? false,
+    incomePinHash: r.incomePinHash ?? null,
+    cycleStartDay: r.cycleStartDay ?? DEFAULT_SETTINGS.cycleStartDay,
+});
+
+const readAll = (userId: string) => {
+    const { transactions, categories, budgets, goals, settings } = localDb;
+    return localDb.transaction('r', [transactions, categories, budgets, goals, settings], () => Promise.all([
+        transactions.where('userId').equals(userId).toArray(),
+        categories.where('userId').equals(userId).toArray(),
+        budgets.where('userId').equals(userId).toArray(),
+        goals.where('userId').equals(userId).toArray(),
+        settings.get('local'),
+    ]));
+};
+
+// Reading this device is quick enough to do every time, so `known` and the revision stay unused.
+export async function loadUserData(userId: string): Promise<UserData> {
+    let rows = await readAll(userId);
+    if (!rows[4] || rows[1].length === 0) {
+        await initializeUserData(userId);
+        rows = await readAll(userId);
+    }
+    const [transactions, categories, budgets, goals, settings] = rows;
+    return {
+        revision: 0,
+        transactions: transactions.sort((a, b) => newestFirst(a, b) || oldestMade(b, a)).map(toTransaction),
+        categories: categories.sort(oldestMade).map(toCategory),
+        budgets: budgets.sort(oldestMade).map(toBudget),
+        goals: goals.sort((a, b) => oldestMade(b, a)).map(toGoal),
+        settings: settings ? toSettings(settings) : DEFAULT_SETTINGS,
+    };
 }
 
+export const savedCopy: DataLayer['savedCopy'] = null;
+
+// ─── Transactions ──────────────────────────────────────────────────────────
 const transactionRow = (userId: string, t: Transaction, createdAt: string) => ({
     id: t.id,
     userId,
@@ -99,18 +163,6 @@ export async function deleteTransactions(userId: string, ids: string[]): Promise
 }
 
 // ─── Categories ───────────────────────────────────────────────────────────
-export async function getCategories(userId: string): Promise<Category[]> {
-    const rows = await localDb.categories.where('userId').equals(userId).toArray();
-    rows.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
-    return rows.map(r => ({
-        id: r.id,
-        name: r.name,
-        icon: r.icon,
-        color: r.color,
-        type: r.type,
-    }));
-}
-
 export async function saveCategory(userId: string, category: Category): Promise<void> {
     const existing = await localDb.categories.get(category.id);
     await localDb.categories.put({
@@ -138,21 +190,6 @@ export async function deleteCategory(userId: string, id: string, moveTo?: string
 }
 
 // ─── Budgets ──────────────────────────────────────────────────────────────
-export async function getBudgets(userId: string): Promise<Budget[]> {
-    const rows = await localDb.budgets.where('userId').equals(userId).toArray();
-    rows.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
-    return rows.map(r => ({
-        id: r.id,
-        name: r.name,
-        categoryIds: r.categoryIds ?? [],
-        amount: r.amount,
-        month: r.month,
-        timelineType: r.timelineType,
-        startDate: r.startDate ?? undefined,
-        endDate: r.endDate ?? undefined,
-    }));
-}
-
 export async function saveBudget(userId: string, budget: Budget): Promise<void> {
     const existing = await localDb.budgets.get(budget.id);
     await localDb.budgets.put({
@@ -180,21 +217,6 @@ export async function deleteBudget(userId: string, id: string): Promise<void> {
 }
 
 // ─── Settings ─────────────────────────────────────────────────────────────
-export async function getSettings(userId: string): Promise<AppSettings> {
-    void userId;
-    const data = await localDb.settings.get('local');
-    if (!data) return DEFAULT_SETTINGS;
-    return {
-        currency: data.currency,
-        currencySymbol: data.currencySymbol,
-        theme: 'dark',
-        monthlyIncomeGoal: data.monthlyIncomeGoal,
-        incomePinEnabled: data.incomePinEnabled ?? false,
-        incomePinHash: data.incomePinHash ?? null,
-        cycleStartDay: data.cycleStartDay ?? DEFAULT_SETTINGS.cycleStartDay,
-    };
-}
-
 export async function saveSettings(userId: string, settings: AppSettings): Promise<void> {
     await localDb.settings.put({
         id: 'local',
@@ -218,22 +240,6 @@ export async function saveCycleStart(userId: string, settings: AppSettings, budg
 }
 
 // ─── Goals ─────────────────────────────────────────────────────────────
-export async function getGoals(userId: string): Promise<Goal[]> {
-    const rows = await localDb.goals.where('userId').equals(userId).toArray();
-    rows.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-    return rows.map(r => ({
-        id: r.id,
-        name: r.name,
-        targetAmount: r.targetAmount,
-        currentAmount: r.currentAmount,
-        deadline: r.deadline,
-        categoryId: r.categoryId ?? undefined,
-        status: r.status,
-        createdAt: r.createdAt,
-        updatedAt: r.updatedAt,
-    }));
-}
-
 export async function saveGoal(userId: string, goal: Goal): Promise<void> {
     const existing = await localDb.goals.get(goal.id);
     const now = new Date().toISOString();
@@ -297,22 +303,18 @@ export const watchChanges: DataLayer['watchChanges'] = () => () => undefined;
 export const agentAccess: DataLayer['agentAccess'] = null;
 
 const _dataLayerCheck: DataLayer = {
-    initializeUserData,
-    getTransactions,
+    loadUserData,
+    savedCopy,
     saveTransaction,
     addTransactions,
     saveTransactions,
     deleteTransactions,
-    getCategories,
     saveCategory,
     deleteCategory,
-    getBudgets,
     saveBudget,
     deleteBudget,
-    getGoals,
     saveGoal,
     deleteGoal,
-    getSettings,
     saveSettings,
     saveCycleStart,
     restoreUserData,

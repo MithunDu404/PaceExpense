@@ -1,9 +1,9 @@
 import { addDays, format, isValid, parseISO, startOfWeek } from 'date-fns';
-import type { Snapshot } from '../../supabase/functions/pace-mcp/contract';
+import type { Snapshot, UserData } from '../../supabase/functions/pace-mcp/contract';
 import type { AppSettings, Budget, Category, Goal, Transaction } from '@/shared/types';
 import { DEFAULT_SETTINGS } from '@/shared/data/types';
 import {
-    toBudget, toCategory, toGoal, toSettings, toTransaction, type GoalRow, type Row, type SettingsRow,
+    toBudget, toCategory, toGoal, toSettings, toTransactions, type GoalRow, type Row, type SettingsRow, type TransactionColumns,
 } from '@/shared/data/rows';
 import { categoryForDescription } from '@/shared/lib/categoryGuess';
 import { categoryIconKey, guessCategoryIcon, type CategoryIconKey } from '@/shared/lib/categoryIcon';
@@ -34,13 +34,32 @@ export interface Ctx {
     money: (amount: number) => string;
 }
 
+type Known = Pick<Ctx, 'allTransactions' | 'categories' | 'budgets' | 'goals' | 'settings'>;
+
+// The server hands over the same object while nothing has changed, so this is
+// worked out once per change. Tools copy these lists; they never edit them.
+const read = new WeakMap<UserData, Known>();
+
+function readData(data: UserData): Known {
+    let known = read.get(data);
+    if (!known) {
+        known = {
+            settings: data.settings ? toSettings(data.settings as unknown as SettingsRow) : DEFAULT_SETTINGS,
+            allTransactions: toTransactions(data.transactions as unknown as TransactionColumns),
+            categories: (data.categories as unknown as Row<'categories'>[]).map(toCategory),
+            budgets: (data.budgets as unknown as Row<'budgets'>[]).map(toBudget),
+            goals: (data.goals as unknown as GoalRow[]).map(toGoal),
+        };
+        read.set(data, known);
+    }
+    return known;
+}
+
 export function buildCtx(s: Snapshot, now: Date): Ctx {
-    const settings = s.settings ? toSettings(s.settings as unknown as SettingsRow) : DEFAULT_SETTINGS;
+    const { settings, allTransactions, categories, budgets, goals } = readData(s.data);
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: s.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
     const today = parseISO(day);
-    const categories = (s.categories as unknown as Row<'categories'>[]).map(toCategory);
     const names = new Map(categories.map(c => [c.id, c.name]));
-    const allTransactions = (s.transactions as unknown as Row<'transactions'>[]).map(toTransaction);
     return {
         userId: s.userId,
         today,
@@ -51,8 +70,8 @@ export function buildCtx(s: Snapshot, now: Date): Ctx {
         allTransactions,
         transactions: s.showIncome ? allTransactions : allTransactions.filter(t => t.type !== 'income'),
         categories,
-        budgets: (s.budgets as unknown as Row<'budgets'>[]).map(toBudget),
-        goals: (s.goals as unknown as GoalRow[]).map(toGoal),
+        budgets,
+        goals,
         settings,
         changes: s.showIncome ? s.changes : s.changes.filter(c => !c.income),
         categoryName: id => names.get(id) ?? 'No category',
@@ -105,7 +124,7 @@ export function matchName<T extends { name: string }>(items: T[], spoken: string
         return own.length > 0 && (said.every(w => own.includes(w)) || own.every(w => said.includes(w)));
     });
     if (within.length) return within;
-    const close = items.map(item => ({ item, score: likeness(item.name, spoken) })).filter(c => c.score >= 0.6).sort((a, b) => b.score - a.score);
+    const close = items.map(item => ({ item, score: likeness(item.name, spoken) })).filter(c => c.score >= 0.7).sort((a, b) => b.score - a.score);
     return close.filter(c => close[0].score - c.score < 0.05).map(c => c.item);
 }
 
@@ -144,14 +163,24 @@ export function findCategory(ctx: Ctx, spoken: string, type: Transaction['type']
     throw new AgentError(`No ${type ? `${type} ` : ''}category is called "${spoken}". The categories are ${quoted(usable.map(c => c.name))}. Pick one, or make it with save_category if they want a new one.`);
 }
 
-/** A category nobody named: from past entries, then from what the words mean. */
-export function guessCategory(ctx: Ctx, description: string, type: Transaction['type']): Category | undefined {
+/** The catch-all category, when there is one. */
+const isOther = (c: Category) => categoryIconKey(c) === 'other';
+
+/** A category the user didn't name: from past entries, then the kind of thing the
+ * model took it for, then what the words mean. `sure` is false in the catch-all. */
+export function guessCategory(ctx: Ctx, description: string, type: Transaction['type'], kind = ''): { category: Category; sure: boolean } | undefined {
+    const usable = ctx.categories.filter(c => fits(c, type));
     const past = categoryForDescription(ctx.transactions, type, description);
     const said = ` ${norm(description)} `;
-    return ctx.categories.find(c => c.id === past && fits(c, type))
-        ?? ctx.categories.find(c => fits(c, type) && norm(c.name).length > 2 && said.includes(` ${norm(c.name)} `))
-        ?? categoryByKind(ctx, description, type)
-        ?? ctx.categories.find(c => fits(c, type) && categoryIconKey(c) === 'other');
+    const named = matchName(usable, kind);
+    const known = usable.find(c => c.id === past)
+        ?? usable.find(c => norm(c.name).length > 2 && said.includes(` ${norm(c.name)} `))
+        ?? (named.length === 1 ? named[0] : undefined)
+        ?? categoryByKind(ctx, kind, type)
+        ?? categoryByKind(ctx, description, type);
+    if (known) return { category: known, sure: true };
+    const other = usable.find(isOther);
+    return other && { category: other, sure: false };
 }
 
 /** Entries are named to the model by the start of their id, which it can repeat without slips. */

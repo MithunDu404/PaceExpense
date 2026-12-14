@@ -12,6 +12,7 @@ dist
 dist-ssr
 dist-cloud
 supabase/functions/pace-mcp/core.js
+supabase/functions/pace-mcp/server.js
 *.local
 
 # Editor directories and files

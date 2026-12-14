@@ -168,8 +168,9 @@ export function notes(transactions: Transaction[], budgets: Budget[], month: str
     if (cut !== null) {
         const daysInMonth = periodLength(month, startDay);
         const monthBudgets = budgets.filter(b => b.timelineType === 'monthly' && b.month === month);
+        const soFar = monthBudgets.length ? spendIn(transactions, month, startDay, cut) : [];
         for (const b of monthBudgets) {
-            const amounts = spendIn(transactions, month, startDay, cut).filter(t => resolveTransactionBudget(t, monthBudgets, startDay) === b.id).map(t => t.amount);
+            const amounts = soFar.filter(t => resolveTransactionBudget(t, monthBudgets, startDay) === b.id).map(t => t.amount);
             const spent = sumMoney(amounts);
             if (spent > b.amount) {
                 out.push({ kind: 'budget-projection', budgetName: b.name, over: subtractMoney(spent, b.amount), already: true });

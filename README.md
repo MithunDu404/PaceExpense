@@ -140,7 +140,6 @@ The experience is optimized for both desktop review and mobile day-to-day use.
 | Routing | TanStack Router (type-safe, path-based, lazy routes) |
 | Server state | TanStack Query |
 | Validation | Zod (AI responses on the client and the server) |
-| Tables | TanStack Table |
 | Database | Supabase Postgres with Row Level Security, schema as migrations |
 | Auth | Supabase Auth |
 | AI | OpenRouter and Deepgram from the browser with your own keys; the cloud build can also use Supabase Edge Functions (Vercel AI SDK) |
@@ -198,7 +197,7 @@ The reset-password screen shows when Supabase confirms the user came from a reco
 
 ### Data access
 
-All database access goes through `src/shared/data/` (`cloud.ts` for Supabase, `local.ts` for the offline build). Errors are thrown, never swallowed. Lists are read page by page, so the PostgREST row limit (1000 by default) never truncates them silently.
+All database access goes through `src/shared/data/` (`cloud.ts` for Supabase, `local.ts` for the offline build). Errors are thrown, never swallowed. Online, one SQL function sends everything in one request, so the PostgREST row limit (1000 by default) never truncates a list, and sends nothing when nothing changed. The last data seen is kept on the device until you sign out, so the app opens at once.
 
 ### Money
 
@@ -325,6 +324,8 @@ To host the offline version instead, change `vercel.json` to `npm run build` and
 
 Pace can be run by voice from Claude, or any agent that speaks MCP: ask what you spent, add entries, change budgets and goals, undo. The server is one Supabase Edge Function (`pace-mcp`). It runs the app's own calculations and no AI, so its figures always match the app.
 
+No AI key is needed here. The agent you talk to understands the sentence and fills in the amount, name and date; Pace picks the category from your past entries, works out the budget and saves. The OpenRouter and Deepgram keys in Settings are only for the AI inside the app.
+
 ### Set it up
 
 1. Create a free Supabase project. Pick the region closest to you (Mumbai is `ap-south-1`).
@@ -340,6 +341,7 @@ Pace can be run by voice from Claude, or any agent that speaks MCP: ask what you
 5. To bring entries from the offline app: use "Back up now" there, then Settings → Backups → "Restore from a file" here.
 6. In Settings → Voice agent, make a key and copy it.
 7. In Claude on the web, under Connectors, add a custom connector. Paste the server address from Settings, choose API key, send it as `x-api-key`, and paste the key. The connector then shows up in the phone app too.
+8. Open the connector's tool permissions and set the tools you trust to "Always allow", at least the ones that read and "Add spending or income". Otherwise Claude asks before each use, which gets in the way by voice.
 
 Try: "How am I doing this month?", "I spent 200 on an auto and 450 on lunch", "Undo that", "Set a 3,000 budget for transport".
 
@@ -347,7 +349,8 @@ Try: "How am I doing this month?", "I spent 200 on an auto and 450 on lunch", "U
 
 - It can read everything, and add, change and delete entries, budgets, goals and categories, and set the month start and income goal.
 - It can't clear all data, restore backups, or see or change the income PIN. Untick "Can see income" to keep income from it.
-- Deleting needs a yes first. The latest 20 changes are listed in Settings, each with Undo, unless the same thing was edited since.
+- In chats that can show it (Claude on the web, desktop and phone), what was saved appears as a card: amount, name, category, date and what is left in the budget, with Edit and Delete. Using the card takes no AI. Elsewhere the same is said in words.
+- Up to three entries are deleted straight away, since "undo" brings them back. More than that, or a budget, goal or category, needs a yes first. The latest 20 changes are listed in Settings, each with Undo, unless the same thing was edited since.
 - A request repeated within two minutes is saved once.
 
 ### Check it

@@ -1,7 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { isAuthRetryableFetchError, type AuthError, type Session } from '@supabase/supabase-js';
-import { supabase } from '@/shared/lib/supabase';
+import { SESSION_KEY, supabase } from '@/shared/lib/supabase';
+import { savedCopy } from '@/shared/data/savedCopy';
 import { NO_CONNECTION } from '@/shared/lib/network';
 import { queryClient } from '@/shared/lib/queryClient';
 import { setAiConfig } from '@/shared/ai/aiConfig';
@@ -25,6 +26,19 @@ function readLinkError(): string | null {
 }
 const linkError = readLinkError();
 
+/** Whoever was signed in last time, so the app opens at once while the sign-in is renewed. */
+function storedUser(): AppUser | null {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    try {
+        const { user } = JSON.parse(raw) as Session;
+        return { id: user.id, email: user.email };
+    } catch (err) {
+        console.warn('The saved sign-in is unreadable', err);
+        return null;
+    }
+}
+
 const plain = (error: AuthError | null): string | null => {
     if (!error) return null;
     if (isAuthRetryableFetchError(error)) return NO_CONNECTION;
@@ -43,8 +57,8 @@ const plain = (error: AuthError | null): string | null => {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-    const [user, setUser] = useState<AppUser | null>(null);
-    const [isLoading, setIsLoading] = useState(true);
+    const [user, setUser] = useState(storedUser);
+    const [isLoading, setIsLoading] = useState(!user);
     const [isOffline, setIsOffline] = useState(false);
     const [isRecovery, setIsRecovery] = useState(recoveryLinkUsed);
 
@@ -79,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 // Drop the signed-out user's cached finances and chat so they
                 // don't linger in memory on a shared device.
                 queryClient.clear();
+                savedCopy.clear().catch(err => console.error('Could not remove the copy on this device:', err));
                 recoveryLinkUsed = false;
                 setIsRecovery(false);
             }

@@ -1,21 +1,32 @@
-import { differenceInCalendarDays, parseISO } from 'date-fns';
+import { addDays, differenceInCalendarDays, parseISO } from 'date-fns';
 import type { Change, Commit } from '../../supabase/functions/pace-mcp/contract';
 import type { Budget, Category, Goal, Transaction } from '@/shared/types';
 import { fromBudget, fromCategory, fromGoal, fromTransaction, type fromSettings } from '@/shared/data/rows';
 import { budgetInterval, resolveTransactionBudget, swapCategory } from '@/shared/lib/budgets';
+import { formatMoneyParts } from '@/shared/lib/currency';
 import { guessCategoryIcon } from '@/shared/lib/categoryIcon';
 import { ordinal, periodLabel, periodShift, shiftPeriod } from '@/shared/lib/cycle';
 import { addMoney, roundMoney, toMinor } from '@/shared/lib/money';
 import { checkEntry } from '@/features/capture/captureMemory';
 import {
-    AgentError, findCategory, findEntry, findGoal, guessCategory, matchName, norm, quoted, readDay, readMonth, sayDay, shortId, type Ctx,
+    AgentError, findCategory, findEntry, findGoal, guessCategory, matchName, norm, quoted, readDay, readMonth, sayDay, shortId, ymd, type Ctx,
 } from '@/agent/context';
-import { budgetRows, budgetsIn, entry, goalRow, INCOME_OFF } from '@/agent/reads';
+import { budgetRows, budgetsIn, goalRow, INCOME_OFF } from '@/agent/reads';
 
 /** What a writing tool decided: something to save, or a question to settle first. */
 export type Plan =
     | { ask: string }
-    | { commit: Omit<Commit, 'tool'>; reply: () => Record<string, unknown> };
+    | { commit: Omit<Commit, 'tool'>; reply: () => Record<string, unknown>; card?: () => Card };
+
+/** What the card in the chat shows: the entries as they are now, and the choices for editing them. */
+export interface Card extends Record<string, unknown> {
+    entries: { id: string; type: 'expense' | 'income'; amount: number; shown: string; description: string; date: string; day: string; category: string }[];
+    budgets: string[];
+    categories: { expense: string[]; income: string[] };
+    symbol: string;
+    today: string;
+    yesterday: string;
+}
 
 const put = (table: Change['table'], row: { id: string }): Change => ({ table, id: row.id, after: row });
 const drop = (table: Change['table'], id: string): Change => ({ table, id, after: null });
@@ -33,7 +44,7 @@ function readAmount(amount: number, what = 'The amount'): number {
     return value;
 }
 
-const confirmFirst = (what: string) => ({ ask: `${what} Read this back, and once the user agrees call the same tool again with confirm: true.` });
+const confirmFirst = (what: string) => ({ ask: `${what} Nothing is deleted yet. Once the user agrees, call this again with confirm: true.` });
 
 const list = (names: string[]) => (names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`);
 
@@ -46,13 +57,42 @@ function budgetEffects(ctx: Ctx, saved: Transaction[], transactions: Transaction
         : `${b.name} budget: ${ctx.money(-b.left)} over its ${ctx.money(b.limit)}`));
 }
 
+export function cardOf(ctx: Ctx, entries: Transaction[], transactions: Transaction[]): Card {
+    const named = (type: Transaction['type']) => ctx.categories.filter(c => c.type === type || c.type === 'both').map(c => c.name);
+    return {
+        entries: entries.map(t => {
+            const date = t.date.slice(0, 10);
+            return {
+                id: shortId(t.id), type: t.type, amount: t.amount, shown: ctx.money(t.amount), description: t.description,
+                date, day: sayDay(ctx, date), category: ctx.categoryName(t.categoryId),
+            };
+        }),
+        budgets: budgetEffects(ctx, entries, transactions),
+        categories: { expense: named('expense'), income: named('income') },
+        symbol: formatMoneyParts(0, ctx.settings.currency).symbol,
+        today: ctx.day,
+        yesterday: ymd(addDays(ctx.today, -1)),
+    };
+}
+
+/** The same card for entries saved earlier, for a chat that is opened again. */
+export function entryCard(ctx: Ctx, a: { ids: string[] }): Card {
+    const wanted = new Set(a.ids);
+    return cardOf(ctx, ctx.transactions.filter(t => wanted.has(shortId(t.id))), ctx.transactions);
+}
+
 // ─── Entries ──────────────────────────────────────────────────────────────
+
+/** "₹200 Auto (Transport, today)", with the id in brackets for the model. */
+const line = (ctx: Ctx, t: Transaction, withId = false) =>
+    `${ctx.money(t.amount)} ${t.description}${withId ? ` [${shortId(t.id)}]` : ''} (${ctx.categoryName(t.categoryId)}, ${sayDay(ctx, t.date.slice(0, 10))})`;
 
 export interface NewEntry {
     amount: number;
     description: string;
     type?: 'expense' | 'income';
     category?: string;
+    kind?: string;
     date?: string;
     notes?: string;
     tags?: string[];
@@ -71,31 +111,29 @@ export function addEntries(ctx: Ctx, a: { entries: NewEntry[]; repeat?: boolean 
         if (type === 'income' && ctx.incomeHidden) throw new AgentError(INCOME_OFF);
         const description = e.description.trim();
         if (!description) throw new AgentError('Each entry needs a few words saying what it was.');
-        const category = e.category ? findCategory(ctx, e.category, type) : guessCategory(ctx, description, type);
-        if (!category) throw new AgentError(`Which category is "${description}"? They are ${quoted(ctx.categories.filter(c => c.type !== (type === 'income' ? 'expense' : 'income')).map(c => c.name))}.`);
+        const names = () => ctx.categories.filter(c => c.type !== (type === 'income' ? 'expense' : 'income')).map(c => c.name).join(', ');
+        const guess = e.category ? { category: findCategory(ctx, e.category, type), sure: true } : guessCategory(ctx, description, type, e.kind);
+        if (!guess) throw new AgentError(`Which category is "${description}"? They are ${names()}.`);
+        const { category, sure } = guess;
         const t: Transaction = {
             id: crypto.randomUUID(), amount: readAmount(e.amount), type, categoryId: category.id, description,
             date: readEntryDate(ctx, e.date), currency: ctx.settings.currency,
             ...(e.notes?.trim() && { notes: e.notes.trim() }),
             ...(e.tags?.length && { tags: e.tags }),
         };
-        if (!e.category) notes.push(`"${description}" went to ${category.name}; say so, in case it belongs elsewhere`);
+        if (!sure) notes.push(`"${description}" went to ${category.name} because nothing else fitted. If one of these does, change it: ${names()}`);
         const odd = checkEntry(ctx.transactions, t);
         if (odd?.kind === 'duplicate') notes.push(`there was already a ${ctx.money(t.amount)} entry that day ("${odd.description}"); mention it in case this is the same one`);
         if (odd?.kind === 'unusual') notes.push(`${ctx.money(t.amount)} is far above the usual ${ctx.money(odd.low)}–${ctx.money(odd.high)} for ${category.name}; check the amount with them`);
         return t;
     });
-    const line = (t: Transaction) => `${ctx.money(t.amount)} ${t.description} (${ctx.categoryName(t.categoryId)}, ${sayDay(ctx, t.date)})`;
-    const summary = `Added ${list(added.map(line))}`;
+    const summary = `Added ${list(added.map(t => line(ctx, t)))}`;
     const same = added.map(t => [t.type, toMinor(t.amount), t.categoryId, t.date, norm(t.description)].join('|')).sort().join('\n');
+    const transactions = [...added, ...ctx.transactions];
     return {
         commit: { summary, changes: added.map(putEntry), ...(!a.repeat && { fingerprint: `add\n${same}` }) },
-        reply: () => ({
-            done: summary,
-            entries: added.map(t => ({ id: shortId(t.id), what: t.description })),
-            budgets: budgetEffects(ctx, added, [...added, ...ctx.transactions]),
-            ...(notes.length > 0 && { notes }),
-        }),
+        reply: () => ({ added: added.map(t => line(ctx, t, true)), budgets: budgetEffects(ctx, added, transactions), notes }),
+        card: () => cardOf(ctx, added, transactions),
     };
 }
 
@@ -146,20 +184,40 @@ export function updateEntries(ctx: Ctx, a: EntryEdit): Plan {
     ].filter(Boolean).join(', ');
     const summary = `Changed ${before.length === 1 ? `${before[0].description} (${ctx.money(before[0].amount)})` : `${changed.length} entries`}: ${what}`;
     const byId = new Map(changed.map(t => [t.id, t]));
+    const transactions = ctx.transactions.map(t => byId.get(t.id) ?? t);
     return {
         commit: { summary, changes: changed.map(putEntry) },
-        reply: () => ({
-            done: summary,
-            entries: changed.slice(0, 5).map(t => entry(ctx, t)),
-            budgets: budgetEffects(ctx, changed, ctx.transactions.map(t => byId.get(t.id) ?? t)),
-        }),
+        reply: () => ({ done: summary, now: changed.slice(0, 5).map(t => line(ctx, t, true)), budgets: budgetEffects(ctx, changed, transactions) }),
+        card: () => cardOf(ctx, changed, transactions),
     };
 }
 
-export function deleteEntries(ctx: Ctx, a: { ids: string[]; confirm?: boolean }): Plan {
+export interface Deletion {
+    what: 'entries' | 'budget' | 'goal' | 'category';
+    ids?: string[];
+    name?: string;
+    month?: string;
+    moveTo?: string;
+    confirm?: boolean;
+}
+
+export function remove(ctx: Ctx, { what, ids, name, ...rest }: Deletion): Plan {
+    if (what === 'entries') {
+        if (!ids?.length) throw new AgentError('Pass the ids of the entries to delete. search_entries finds them.');
+        return deleteEntries(ctx, { ids, ...rest });
+    }
+    if (!name?.trim()) throw new AgentError(`Pass the name of the ${what} to delete.`);
+    const run = { budget: deleteBudget, goal: deleteGoal, category: deleteCategory }[what];
+    return run(ctx, { name, ...rest });
+}
+
+/** As in the app, a few entries go at once, because one undo brings them back. */
+const DELETE_AT_ONCE = 3;
+
+function deleteEntries(ctx: Ctx, a: { ids: string[]; confirm?: boolean }): Plan {
     const gone = pickEntries(ctx, a.ids);
     const names = list(gone.map(t => `${ctx.money(t.amount)} ${t.description} from ${sayDay(ctx, t.date.slice(0, 10))}`));
-    if (!a.confirm) return confirmFirst(`This deletes ${names}.`);
+    if (gone.length > DELETE_AT_ONCE && !a.confirm) return confirmFirst(`This deletes ${gone.length} entries: ${names}.`);
     const summary = `Deleted ${names}`;
     const ids = new Set(gone.map(t => t.id));
     return {
@@ -251,12 +309,12 @@ export function saveBudgets(ctx: Ctx, a: { budgets: BudgetInput[] }): Plan {
         reply: () => ({
             done: summary,
             budgets: budgetRows({ ...ctx, budgets }, plans.map(p => p.budget)),
-            ...(notes.length > 0 && { notes }),
+            notes,
         }),
     };
 }
 
-export function deleteBudget(ctx: Ctx, a: { name: string; month?: string; confirm?: boolean }): Plan {
+function deleteBudget(ctx: Ctx, a: { name: string; month?: string; confirm?: boolean }): Plan {
     const month = readMonth(ctx, a.month);
     const b = oneBudget(budgetsIn(ctx, month), a.name, `for ${periodLabel(month, ctx.startDay)}`);
     const what = `the ${b.name} budget of ${ctx.money(b.amount)}`;
@@ -335,7 +393,7 @@ export function saveGoal(ctx: Ctx, a: GoalInput): Plan {
     };
 }
 
-export function deleteGoal(ctx: Ctx, a: { name: string; confirm?: boolean }): Plan {
+function deleteGoal(ctx: Ctx, a: { name: string; confirm?: boolean }): Plan {
     const g = findGoal(ctx, a.name);
     if (!a.confirm) return confirmFirst(`This deletes the ${g.name} goal, with ${ctx.money(g.currentAmount)} saved of ${ctx.money(g.targetAmount)}.`);
     const summary = `Deleted the ${g.name} goal (${ctx.money(g.currentAmount)} of ${ctx.money(g.targetAmount)})`;
@@ -369,7 +427,7 @@ export function saveCategory(ctx: Ctx, a: { name: string; type?: Category['type'
     return { commit: { summary, changes: [putCategory(next)] }, reply: () => ({ done: summary }) };
 }
 
-export function deleteCategory(ctx: Ctx, a: { name: string; moveTo?: string; confirm?: boolean }): Plan {
+function deleteCategory(ctx: Ctx, a: { name: string; moveTo?: string; confirm?: boolean }): Plan {
     const c = findCategory(ctx, a.name);
     const used = ctx.allTransactions.filter(t => t.categoryId === c.id);
     if (used.length > 0 && !a.moveTo) throw new AgentError(`${c.name} has ${used.length} entries. Ask which category they should move to, then pass it as moveTo.`);

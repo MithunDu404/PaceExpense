@@ -2,15 +2,22 @@
 
 export type Json = Record<string, unknown>;
 
+/** Everything a user has, as the SQL function user_data sends it. Entries are
+ * one list per column; `revision` moves with every change. */
+export interface UserData {
+  revision: number;
+  settings: Json | null;
+  transactions: Record<string, unknown[]>;
+  categories: Json[];
+  budgets: Json[];
+  goals: Json[];
+}
+
 export interface Snapshot {
   userId: string;
   showIncome: boolean;
   timezone: string;
-  settings: Json | null;
-  transactions: Json[];
-  categories: Json[];
-  budgets: Json[];
-  goals: Json[];
+  data: UserData;
   /** `income` marks a change to an income entry or the income goal. */
   changes: { id: string; summary: string; at: string; undone: boolean; income: boolean }[];
 }
@@ -52,14 +59,28 @@ export interface ToolInfo {
   name: string;
   title: string;
   description: string;
-  /** A Zod schema, which the MCP library turns into JSON Schema. */
-  inputSchema: unknown;
+  /** Plain JSON Schema. `run` checks the arguments itself. */
+  inputSchema: Json;
   annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
+  /** 'shown': clients that can show the card under its result do. 'only': for the card itself, hidden from the model. */
+  card?: 'shown' | 'only';
+}
+
+export interface Reply {
+  /** What the model reads. */
+  text: string;
+  isError: boolean;
+  /** What the card shows. The model never gets it, so it costs no tokens. */
+  card?: Json;
+  /** Id of the saved change, for the card's undo. */
+  change?: string;
 }
 
 export interface Agent {
   instructions: string;
   tools: ToolInfo[];
+  /** The page that shows saved entries inside the chat (MCP Apps). */
+  cardHtml: string;
   /** Runs one tool. Error replies are worded for the model to act on. */
-  run(tool: string, args: unknown, store: Store, now: Date): Promise<{ text: string; isError: boolean }>;
+  run(tool: string, args: unknown, store: Store, now: Date): Promise<Reply>;
 }

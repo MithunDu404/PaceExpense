@@ -1,5 +1,5 @@
-import { differenceInCalendarDays, parseISO } from 'date-fns';
 import type { Category, Transaction } from '@/shared/types';
+import { dayKey, dayNumber } from '@/shared/lib/days';
 import { toMinor } from '@/shared/lib/money';
 import { niceAmount } from '@/shared/lib/patterns';
 
@@ -16,16 +16,17 @@ const fits = (c: Category, kind: Kind) => c.type === kind || c.type === 'both';
 
 /** How much one past entry counts: halves every `halfLife` days, so habits that
  * changed (a new commute, a cancelled subscription) fade out of suggestions. */
-function weight(t: Transaction, today: Date, halfLife: number): number {
-    const age = Math.max(0, differenceInCalendarDays(today, parseISO(t.date.slice(0, 10))));
-    return 0.5 ** (age / halfLife);
+function weigher(today: Date, halfLife: number): (t: Transaction) => number {
+    const now = dayNumber(dayKey(today));
+    return t => 0.5 ** (Math.max(0, now - dayNumber(t.date)) / halfLife);
 }
 
 /** Categories ranked by recent use for this kind (older uses count for less),
  * then the remaining ones in the user's order, so new users still get chips. */
 export function topCategories(categories: Category[], transactions: Transaction[], kind: Kind, limit = 6, today = new Date()): Category[] {
     const uses = new Map<string, number>();
-    for (const t of transactions) if (t.type === kind) uses.set(t.categoryId, (uses.get(t.categoryId) ?? 0) + weight(t, today, 60));
+    const weight = weigher(today, 60);
+    for (const t of transactions) if (t.type === kind) uses.set(t.categoryId, (uses.get(t.categoryId) ?? 0) + weight(t));
     return categories
         .filter(c => fits(c, kind))
         .map((c, order) => ({ c, order, n: uses.get(c.id) ?? 0 }))
@@ -42,10 +43,11 @@ interface Group {
 
 function groupByEntry(transactions: Transaction[], kind: Kind, today: Date): Group[] {
     const groups = new Map<string, Group>();
+    const weight = weigher(today, 30);
     for (const t of transactions) {
         if (t.type !== kind || !t.description.trim()) continue;
         const k = `${key(t.description)}|${t.categoryId}`;
-        const w = weight(t, today, 30);
+        const w = weight(t);
         const g = groups.get(k);
         if (!g) groups.set(k, { latest: t, n: 1, score: w });
         else {
@@ -92,14 +94,15 @@ export function matchDescriptions(transactions: Transaction[], kind: Kind, text:
  * (a ₹40 chai, a ₹649 subscription), most frequent first; with none, the
  * middle of its recent entries. Looks back a year. */
 export function usualAmounts(transactions: Transaction[], kind: Kind, categoryId: string, limit = 3, today = new Date()): number[] {
-    const recent = transactions.filter(t => t.type === kind && t.categoryId === categoryId
-        && differenceInCalendarDays(today, parseISO(t.date.slice(0, 10))) <= 365);
+    const weight = weigher(today, 60);
+    const now = dayNumber(dayKey(today));
+    const recent = transactions.filter(t => t.type === kind && t.categoryId === categoryId && now - dayNumber(t.date) <= 365);
     if (recent.length === 0) return [];
     const counts = new Map<number, { amount: number; n: number; score: number }>();
     for (const t of recent) {
         const c = counts.get(toMinor(t.amount)) ?? { amount: t.amount, n: 0, score: 0 };
         c.n += 1;
-        c.score += weight(t, today, 60);
+        c.score += weight(t);
         counts.set(toMinor(t.amount), c);
     }
     const frequent = [...counts.values()].filter(c => c.n >= 2).sort((a, b) => b.score - a.score).map(c => c.amount);

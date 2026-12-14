@@ -1,7 +1,12 @@
-// Pace for voice agents. core.js is built from src/agent by `npm run agent:build`.
+// Pace for voice agents. `npm run agent:build` makes core.js from src/agent, and server.js
+// from server.ts with its library inside: one small file starts quicker than a package.
 // @ts-types="./core.d.ts"
 import { agent } from './core.js';
-import { createHandler, type Rpc } from './server.ts';
+// @ts-types="./server.ts"
+import { createHandler } from './server.js';
+import type { Rpc } from './server.ts';
+
+declare const EdgeRuntime: { waitUntil(work: Promise<unknown>): void };
 
 const url = Deno.env.get('SUPABASE_URL') ?? '';
 const key = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default;
@@ -18,4 +23,4 @@ const rpc: Rpc = async (name, args) => {
   return res.json();
 };
 
-Deno.serve(createHandler(agent, rpc));
+Deno.serve(createHandler(agent, rpc, { later: (work) => EdgeRuntime.waitUntil(work) }));
