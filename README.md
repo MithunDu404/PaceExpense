@@ -169,7 +169,7 @@ src/
 server/               # The voice agent's MCP server
 api/mcp.js            # The Vercel function that serves it
 db/schema.sql         # The complete online database
-vercel.ts             # Hosting: build, forwarding to Neon, headers
+vercel.json           # Hosting: build, forwarding to Neon, headers
 neon.ts               # Which Neon services the project uses
 e2e/                  # Playwright tests
 ```
@@ -221,15 +221,9 @@ cd PaceExpense
 npm install
 ```
 
-### 3. Configure the environment (online version only)
+### 3. Point it at your Neon project (online version only)
 
-The offline app needs nothing. For `npm run dev:cloud`, create a `.env.local` file in the project root with the Data API URL from your Neon project (`neon env pull` does it for you):
-
-```env
-NEON_DATA_API_URL=https://ep-example.apirest.ap-southeast-1.aws.neon.tech/neondb/rest/v1
-```
-
-It is an address, not a secret. Never put the database connection string here; the build refuses it. Signing in from your own computer works while "Allow Localhost" is on in Neon.
+The offline app needs nothing. For `npm run dev:cloud`, put your project's two addresses in `vercel.json`, as [Put it online](#put-it-online) describes. Signing in from your own computer works while "Allow Localhost" is on in Neon. It uses the same data as the published app.
 
 ### 4. Run the app locally
 
@@ -259,18 +253,18 @@ Free on both sites, and all of it happens in the browser.
 
 **1. Database and sign-in, on [neon.com](https://neon.com)**
 
-1. Create a project. Region: Singapore (`ap-southeast-1`), where `vercel.ts` runs the voice agent's server. Postgres version: 18 or lower.
+1. Create a project. Region: Singapore (`ap-southeast-1`), where `vercel.json` runs the voice agent's server. Postgres version: 18 or lower.
 2. Open Postgres database → Data API. Tick "Use Neon Auth" and click "Enable Data API".
 3. Open the SQL Editor, paste everything in `db/schema.sql`, and run it once.
 4. Go back to the Data API page and click "Refresh schema cache". Copy the Data API URL; it ends in `/rest/v1`.
+5. In `vercel.json`, put that URL in the `/api/data` line, and the Auth URL (shown on the Auth page, ending in `/auth`) in the `/api/auth` line, each followed by `/:path*`. They are addresses, not secrets. Never put the database connection string there.
 
-With the Neon command-line tool the same takes `neon link`, `neon deploy` (it turns on what `neon.ts` lists and writes the address to `.env.local`), `neon psql production -- --single-transaction -f db/schema.sql` and `neon data-api refresh-schema`.
+With the Neon command-line tool the same takes `neon link`, `neon deploy` (it turns on what `neon.ts` lists), `neon psql production -- --single-transaction -f db/schema.sql` and `neon data-api refresh-schema`.
 
 **2. The app, on [vercel.com](https://vercel.com)**
 
 1. Import this GitHub repository and leave the build settings as they are.
-2. Add one environment variable: `NEON_DATA_API_URL`, with the URL from step 4.
-3. Deploy, and note the address it gives you, such as `https://your-app.vercel.app`. Every push to GitHub updates it from then on.
+2. Deploy, and note the address it gives you, such as `https://your-app.vercel.app`. Every push to GitHub updates it from then on.
 
 **3. Connect the two**
 
@@ -279,7 +273,7 @@ With the Neon command-line tool the same takes `neon link`, `neon deploy` (it tu
 3. In Neon, under Settings → Better Auth, turn off "Sign-up with Email" so nobody else can make an account, and turn off "Allow Localhost".
 4. To bring entries from the offline app: use "Back up now" there, then Settings → Backups → "Restore from a file" here.
 
-For a voice agent nearer to a database in another region, change `regions` in `vercel.ts`. The offline version needs none of this: `npm run build` makes a plain static site in `dist/` that any host can serve.
+For a voice agent nearer to a database in another region, change `regions` in `vercel.json`. The offline version needs none of this: `npm run build` makes a plain static site in `dist/` that any host can serve.
 
 ---
 

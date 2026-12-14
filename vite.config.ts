@@ -1,21 +1,20 @@
-import { defineConfig, loadEnv, type PluginOption } from 'vite'
+import { defineConfig, type PluginOption } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { neonUrls } from './server/neon.ts'
+import { NEON } from './server/neon.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/** Sends /api/auth and /api/data on to Neon, as vercel.ts does for the published app. */
-function neonProxy(mode: string) {
-  const { data, auth } = neonUrls(loadEnv(mode, __dirname, 'NEON_').NEON_DATA_API_URL);
+/** Sends /api/auth and /api/data on to Neon, as vercel.json does for the published app. */
+function neonProxy() {
   const to = (from: string, url: string) => {
     const { origin, pathname } = new URL(url);
     return { target: origin, changeOrigin: true, rewrite: (p: string) => p.replace(from, pathname) };
   };
-  return { '/api/auth': to('/api/auth', auth), '/api/data': to('/api/data', data) };
+  return { '/api/auth': to('/api/auth', NEON.auth), '/api/data': to('/api/data', NEON.data) };
 }
 
 /** Lets the browser fetch the text fonts before it has read the CSS. */
@@ -31,7 +30,7 @@ const fontHints: PluginOption = {
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => {
   const isOffline = mode === 'offline';
-  const proxy = isOffline || command === 'build' ? undefined : neonProxy(mode);
+  const proxy = isOffline || command === 'build' ? undefined : neonProxy();
 
   const manualChunks: Record<string, string[]> = {
     tanstack: ['@tanstack/react-query'],

@@ -1,28 +1,17 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { neonUrls } from './neon.ts';
+import { NEON } from './neon.ts';
 import { dataApi } from './rpc.ts';
-
-const DATA = 'https://ep-a-b.apirest.c-2.ap-southeast-1.aws.neon.tech/neondb/rest/v1';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
-test('works out the sign-in address from the Data API URL', () => {
-  const urls = { data: DATA, auth: 'https://ep-a-b.neonauth.c-2.ap-southeast-1.aws.neon.tech/neondb/auth' };
-  expect(neonUrls(DATA)).toEqual(urls);
-  expect(neonUrls(` ${DATA}/ `)).toEqual(urls);
-});
-
-test('refuses a connection string without repeating it, and anything else that is not a Data API URL', () => {
-  for (const secret of ['postgresql://neondb_owner:npg_secret@ep-a-b.aws.neon.tech/neondb', 'https://neondb_owner:npg_secret@ep-a-b.aws.neon.tech/neondb']) {
-    expect(() => neonUrls(secret)).toThrow(/database password/);
-    expect(() => neonUrls(secret)).not.toThrow(/npg_secret/);
-  }
-  for (const wrong of [undefined, '', 'https://ep-a-b.aws.neon.tech/neondb', DATA.replace('apirest', 'neonauth')]) {
-    expect(() => neonUrls(wrong)).toThrow(/Data API URL/);
-  }
+test('sign-in and data are forwarded to one Neon project, with no password in the address', () => {
+  const project = (url: string) => url.replace(/\.(apirest|neonauth)\./, '.').replace(/\/(rest\/v1|auth)$/, '');
+  expect(NEON.auth).toMatch(/^https:\/\/[^/@]+\.neonauth\.[^/@]+\/\w+\/auth$/);
+  expect(NEON.data).toMatch(/^https:\/\/[^/@]+\.apirest\.[^/@]+\/\w+\/rest\/v1$/);
+  expect(project(NEON.auth)).toBe(project(NEON.data));
 });
 
 test('the agent’s server asks for a token once, and again when it runs out', async () => {
@@ -33,7 +22,7 @@ test('the agent’s server asks for a token once, and again when it runs out', a
     asked.push(`${url.split('/').pop()} ${new Headers(init?.headers).get('authorization')} ${init?.body}`);
     return Response.json(true);
   });
-  const rpc = dataApi(neonUrls(DATA));
+  const rpc = dataApi(NEON);
   await Promise.all([rpc('a', { p: 1 }), rpc('b', {})]);
   vi.setSystemTime(800_000);
   await rpc('c', {});

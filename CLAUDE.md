@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm run dev            # the offline app (Dexie, PWA) on 5173; dev:cloud for the online one
 npm run build          # tsc -b + offline build into dist/; build:cloud → dist-cloud/ and the agent's server. Both are PWAs
 npm run lint           # eslint (whole repo); clean, keep it at zero
-npm run typecheck      # tsc -b (src, server, vercel.ts and the configs)
+npm run typecheck      # tsc -b (src, server and the configs)
 npm test               # vitest: src and server, the database included (db/schema.sql on an in-memory Postgres, PGlite)
 npm run test:e2e       # playwright against the offline build (no secrets needed)
 npm run agent:build    # bundle server/ and src/agent into server/build/mcp.js (git-ignored)
@@ -18,13 +18,11 @@ CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests, both builds an
 
 ## Environment
 
-The offline app needs nothing. The online one needs one value, in `.env.local` here (`neon env pull` writes it) and in Vercel's settings:
-```
-NEON_DATA_API_URL=https://ep-….apirest.….aws.neon.tech/neondb/rest/v1
-```
-It is not secret. `server/neon.ts` works out the sign-in address from it and refuses a database connection string.
-No code in this project reads a database password; keep it so. (`neon env pull` also writes `DATABASE_URL` to the git-ignored
-`.env.local`. That is for the `neon` tool and you; never print it, and never give it to Vercel.)
+There is nothing to set, here or on Vercel. The two Neon addresses are written out in `vercel.json` (its first two rewrites);
+`server/neon.ts` reads them from there for the agent's server and for Vite's proxy, so `npm run dev:cloud` works on the real data.
+They are not secrets. Keep that file plain: Vercel checks it before any setting or code exists, so a `vercel.ts` that computes
+them fails the deploy. No code here reads a database password; keep it so. (`neon env pull` writes `DATABASE_URL` to the
+git-ignored `.env.local`. That is for the `neon` tool and you; never print it, and never give it to Vercel.)
 
 ## Architecture
 
@@ -45,7 +43,7 @@ for `src/`.
 - `src/shared/`: `ui/` primitives, `context/` providers, `data/` data layer, `lib/` (money,
   budgets, currency, session, neon), `hooks/`, `ai/`, `types/`.
 - `src/agent/`, `server/`, `api/`: the voice agent's tools, its MCP server, and the Vercel function that serves it.
-- `db/schema.sql`: the whole online database. `vercel.ts`: hosting, and the forwarding to Neon.
+- `db/schema.sql`: the whole online database. `vercel.json`: hosting, and the forwarding to Neon.
 - The **offline build is the default** (single user, data in IndexedDB, no backend; the
   owner runs it that way for now). Build-mode aliases `@data-impl`, `@auth-impl`
   (vite.config.ts and tsconfig.app.json) swap Neon for Dexie / local auth in
@@ -103,7 +101,7 @@ for `src/`.
   back to the tab is one tiny request. A new table the app reads needs those three triggers and a line in `user_data`.
 - Neon, without any client library: `shared/lib/session.ts` signs in through Neon Auth (Better Auth) at `/api/auth` and keeps the
   15-minute data token; `shared/lib/neon.ts` speaks PostgREST to the Data API at `/api/data`. Both go through our own address
-  (`vercel.ts`; Vite's proxy in dev), because Safari drops the sign-in cookie when it comes from another site.
+  (`vercel.json`; Vite's proxy in dev), because Safari drops the sign-in cookie when it comes from another site.
   `checkUser` throws when the server can't be reached; only an answer of "nobody" signs someone out.
 - The online app opens from a copy of the last data on this device (`shared/data/savedCopy.ts`, Cache storage) and the
   user in `localStorage` `pace-user`, then checks with the server. Signing out removes both. Raise its `VERSION` when `UserData` changes.
@@ -134,7 +132,7 @@ Cancel button: the ×, Escape, the backdrop and a drag down already close them.
 `/transactions` takes `?category=&month=` and `/analytics` takes `?month=`, validated in
 `shared/lib/searchParams.ts` (Insights category rows deep-link into a filtered Spend). Pages are lazy (`app/pages.ts`): the
 one being opened loads beside the data, the rest once the app is idle. Old `/#page` links are
-rewritten by `migrateLegacyHashUrl` in `main.tsx`. `vercel.ts` rewrites all other paths to
+rewritten by `migrateLegacyHashUrl` in `main.tsx`. `vercel.json` rewrites all other paths to
 `index.html`.
 
 The router only mounts for a signed-in user. Confirming an email and resetting a password use codes typed into
@@ -211,7 +209,7 @@ calls both services directly. Gate UI on `useAiReady()` (`own`: there is a key; 
   must stay free. `AiError` lives in `shared/ai/errors.ts`.
 - Voice (`shared/hooks/useVoice.ts`): Deepgram over its WebSocket (its REST API blocks browsers),
   otherwise the browser's SpeechRecognition, restarted after each pause. `onInterrupted` must keep
-  what was heard when listening breaks off. `vercel.ts` must keep `microphone=(self)`.
+  what was heard when listening breaks off. `vercel.json` must keep `microphone=(self)`.
 - "Tell Pace" (`features/capture/QuickCapture.tsx`): text, voice, photo or bank CSV →
   `aiCapture.ts` → `CaptureReviewSheet`. `captureParse.ts` (pure, tested) reads text first and is all
   there is offline: when it is sure the model is skipped, so it must never be sure and wrong; if the

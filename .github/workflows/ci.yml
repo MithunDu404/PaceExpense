@@ -29,8 +29,6 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:cloud
-        env:
-          NEON_DATA_API_URL: https://ep-example.apirest.ap-southeast-1.aws.neon.tech/neondb/rest/v1
 
   e2e:
     name: End-to-end (offline build)

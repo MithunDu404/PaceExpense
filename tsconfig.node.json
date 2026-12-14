@@ -24,6 +24,6 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["vite.config.ts", "vite.agent.config.ts", "vercel.ts", "neon.ts", "server"],
+  "include": ["vite.config.ts", "vite.agent.config.ts", "neon.ts", "server"],
   "exclude": ["server/build"]
 }
