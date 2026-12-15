@@ -1,7 +1,7 @@
 import { change, remove, rpc, save, select } from '@/shared/lib/neon';
 import { isNetworkError, NO_CONNECTION } from '@/shared/lib/network';
 import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
-import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type AgentAccess, type DataLayer, type RestoreData, type UserData } from '@/shared/data/types';
+import { checkRestoreAmounts, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type AgentAccess, type DataLayer, type RestoreData, type UserData } from '@/shared/data/types';
 import { savedCopy } from '@/shared/data/savedCopy';
 import {
     fromBudget, fromCategory, fromGoal, fromSettings, fromTransaction, toBudget, toCategory, toGoal, toSettings, toTransactions,
@@ -60,7 +60,7 @@ async function seedUserData(userId: string): Promise<void> {
             .filter(c => !taken.has(c.name.trim().toLowerCase()))
             // Spaced out so the list keeps this order.
             .map((c, i) => ({ id: crypto.randomUUID(), user_id: userId, ...c, created_at: new Date(now + i * 10).toISOString() }));
-        await run('Adding the default categories', save('categories', toInsert));
+        if (toInsert.length > 0) await run('Adding the default categories', save('categories', toInsert));
     }
 
     if (settings.length === 0) {
@@ -166,8 +166,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Newest first, as the app lists them, so entries of one day keep their order.
 export async function restoreUserData(_userId: string, data: RestoreData): Promise<void> {
-    const empty = data.transactions.find(t => !(t.amount > 0));
-    if (empty) throw new Error(`"${empty.description}" on ${empty.date.slice(0, 10)} has no amount above zero, which an account can't hold.`);
+    checkRestoreAmounts(data);
     const base = Date.now() - 1000 * 60 * 60 * 24;
     const stamp = (i: number) => new Date(base + i).toISOString();
     const n = data.transactions.length;

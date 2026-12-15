@@ -169,13 +169,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         if (!savedCopy || !userId || !isCurrent) return;
         const copy = savedCopy;
+        let cancelled = false;
         const timer = setTimeout(() => whenIdle(() => {
+            if (cancelled) return;
             const revision = queryClient.getQueryData<number>(queryKeys.revision(userId));
             if (revision === undefined) return;
             copy.write(userId, { transactions, categories, budgets, goals, settings, revision })
                 .catch(err => console.warn('This device keeps no copy for a quick start:', err));
         }), 1000);
-        return () => clearTimeout(timer);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
     }, [queryClient, userId, isCurrent, transactions, categories, budgets, goals, settings]);
 
     const reload = useCallback(async () => {

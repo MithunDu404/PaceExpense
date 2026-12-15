@@ -3,7 +3,7 @@ import { newestFirst } from '@/shared/lib/days';
 import { roundMoney } from '@/shared/lib/money';
 import { swapCategory } from '@/shared/lib/budgets';
 import { clampStartDay } from '@/shared/lib/cycle';
-import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type DataLayer, type RestoreData, type UserData } from '@/shared/data/types';
+import { checkRestoreAmounts, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type DataLayer, type RestoreData, type UserData } from '@/shared/data/types';
 import {
     localDb, type LocalBudgetRow, type LocalCategoryRow, type LocalGoalRow, type LocalSettingsRow, type LocalTransactionRow,
 } from '@/shared/data/schema';
@@ -180,11 +180,13 @@ export async function deleteCategory(userId: string, id: string, moveTo?: string
     await localDb.transaction('rw', [localDb.categories, localDb.goals, localDb.budgets, localDb.transactions], async () => {
         const cat = await localDb.categories.get(id);
         if (cat && cat.userId === userId) await localDb.categories.delete(id);
-        if (moveTo) await localDb.transactions.where('categoryId').equals(id).modify({ categoryId: moveTo });
+        if (moveTo) {
+            await localDb.transactions.where('categoryId').equals(id).filter(t => t.userId === userId).modify({ categoryId: moveTo });
+        }
         await localDb.budgets.where('userId').equals(userId)
             .filter(b => b.categoryIds.includes(id))
             .modify(b => { b.categoryIds = swapCategory(b.categoryIds, id, moveTo); });
-        await localDb.goals.where('categoryId').equals(id)
+        await localDb.goals.where('categoryId').equals(id).filter(g => g.userId === userId)
             .modify({ categoryId: moveTo ?? null, updatedAt: new Date().toISOString() });
     });
 }
@@ -269,6 +271,7 @@ export async function deleteGoal(userId: string, id: string): Promise<void> {
 // createdAt so rows keep their order: budgets resolve in creation order, and
 // same-day transactions list newest first.
 export async function restoreUserData(userId: string, data: RestoreData): Promise<void> {
+    checkRestoreAmounts(data);
     const base = Date.now() - 1000 * 60 * 60 * 24;
     const stamp = (i: number) => new Date(base + i).toISOString();
     const n = data.transactions.length;

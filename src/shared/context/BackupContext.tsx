@@ -338,7 +338,13 @@ export function BackupProvider({ children }: { children: ReactNode }) {
     }, [user, settings, data, snapshot, refreshData, addToast]);
 
     const restoreSnapshot = useCallback(async (id: number) => {
-        const result = validateBackup(JSON.parse(await (await store()).readSnapshot(id)));
+        let result: ReturnType<typeof validateBackup>;
+        try {
+            result = validateBackup(JSON.parse(await (await store()).readSnapshot(id)));
+        } catch (err) {
+            addToast(`Couldn't read that copy, nothing changed: ${message(err)}`, 'error');
+            return false;
+        }
         if (!result.ok) {
             addToast(`That snapshot can't be read: ${result.reason}`, 'error');
             return false;

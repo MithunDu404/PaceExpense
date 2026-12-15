@@ -36,6 +36,11 @@ export interface RestoreData {
     settings: AppSettings;
 }
 
+export function checkRestoreAmounts(data: RestoreData): void {
+    const empty = data.transactions.find(t => !(t.amount > 0));
+    if (empty) throw new Error(`"${empty.description}" on ${empty.date.slice(0, 10)} has no amount above zero, which an account can't hold.`);
+}
+
 /** Everything a user has. `revision` moves with every change, wherever it was made. */
 export interface UserData extends RestoreData {
     revision: number;
