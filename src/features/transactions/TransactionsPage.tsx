@@ -1,7 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import {
     Plus, Search, SlidersHorizontal, Pencil, Trash2,
-    ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, X, Receipt, ListChecks,
+    ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, X, Receipt, ListChecks, StickyNote, Tag,
 } from 'lucide-react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { format, isToday, isYesterday, parseISO } from 'date-fns';
@@ -10,6 +10,7 @@ import { periodBounds, periodLabel, periodOf, shiftPeriod } from '@/shared/lib/c
 import type { Transaction, Category } from '@/shared/types';
 import { TransactionModal } from '@/features/transactions/TransactionModal';
 import { useFilteredTransactions } from '@/shared/hooks/useData';
+import { useSwipeAction } from '@/shared/hooks/useSwipeAction';
 import { CategoryMark } from '@/shared/ui/CategoryMark';
 import { CategoryGlyph } from '@/shared/ui/CategoryIcon';
 import { useCategoryCodes } from '@/shared/hooks/useCategoryCodes';
@@ -122,20 +123,27 @@ interface TransactionRowProps {
     transaction: Transaction;
     category?: Category;
     onEdit: (t: Transaction) => void;
-    onDelete: (id: string) => void;
+    onDelete: (id: string) => unknown;
     code: string;
     isNew: boolean;
     showDate: boolean;
 }
 
 /** One transaction row: a tap (or Enter) opens its editor, which can also
- * delete it. Pointer devices also get quick edit/delete buttons on hover. */
+ * delete it. A finger swipes it left to delete (with Undo); pointer devices
+ * get edit/delete buttons on hover. Notes and tags show as marks, read in the editor. */
 const TransactionRow = memo(function TransactionRow({ transaction: t, category: cat, onEdit, onDelete, code, isNew, showDate }: TransactionRowProps) {
     const isIncome = t.type === 'income';
-    const details = [showDate && formatTxnDate(t.date), t.notes, t.tags?.map(tag => `#${tag}`).join(' ')].filter(Boolean).join(' · ');
+    const swipe = useSwipeAction(() => onDelete(t.id));
+    const extras = [t.notes && 'a note', t.tags?.length && (t.tags.length === 1 ? 'a tag' : `${t.tags.length} tags`)].filter(Boolean).join(' and ');
 
     return (
+        <div className="relative overflow-hidden border-b border-line">
+        <div aria-hidden="true" className="absolute inset-0 flex items-center justify-end gap-2 pr-5 bg-danger text-canvas text-label font-medium opacity-0">
+            <Trash2 className="w-4 h-4" strokeWidth={1.5} /> Delete
+        </div>
         <div
+            {...swipe}
             role="row"
             onClick={() => onEdit(t)}
             onKeyDown={e => {
@@ -144,9 +152,9 @@ const TransactionRow = memo(function TransactionRow({ transaction: t, category: 
             }}
             tabIndex={0}
             aria-haspopup="dialog"
-            aria-label={`${t.description}, ${isIncome ? 'income' : 'expense'}. Open to edit`}
+            aria-label={`${t.description}, ${isIncome ? 'income' : 'expense'}${extras ? `, with ${extras}` : ''}. Open to edit`}
             className={cn(
-                'group flex items-center gap-3 lg:gap-4 lg:px-2 py-3 border-b border-line hover:bg-raised/50 active:bg-raised/50 transition-colors cursor-pointer',
+                'relative group flex items-center gap-3 lg:gap-4 lg:px-2 py-3 bg-canvas touch-pan-y hover:bg-raised/50 active:bg-raised/50 transition-colors cursor-pointer',
                 isNew && 'animate-row-new',
             )}
         >
@@ -156,9 +164,13 @@ const TransactionRow = memo(function TransactionRow({ transaction: t, category: 
 
             <div role="cell" className="flex-1 min-w-0">
                 <p className="text-ink text-body font-medium truncate">{t.description}</p>
-                <p className="text-ink-faint text-label truncate">
-                    <span className="lg:hidden">{cat?.name ?? 'Uncategorised'}{details && ' · '}</span>
-                    {details}
+                <p className="flex items-center gap-1.5 text-ink-faint text-label min-w-0">
+                    <span className="truncate">
+                        <span className="lg:hidden">{cat?.name ?? 'Uncategorised'}{showDate && ' · '}</span>
+                        {showDate && formatTxnDate(t.date)}
+                    </span>
+                    {t.notes && <StickyNote className="w-3 h-3 shrink-0" strokeWidth={1.5} aria-hidden="true" />}
+                    {!!t.tags?.length && <Tag className="w-3 h-3 shrink-0" strokeWidth={1.5} aria-hidden="true" />}
                 </p>
             </div>
 
@@ -178,6 +190,7 @@ const TransactionRow = memo(function TransactionRow({ transaction: t, category: 
                     <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </Button>
             </div>
+        </div>
         </div>
     );
 });
@@ -286,7 +299,7 @@ export function TransactionsPage() {
         setEditingTransaction(t);
         setShowModal(true);
     }, []);
-    const remove = useCallback((id: string) => void deleteTransaction(id), [deleteTransaction]);
+    const remove = useCallback((id: string) => deleteTransaction(id), [deleteTransaction]);
 
     const activeCount = (filters.type !== 'all' ? 1 : 0) + (filters.categoryId !== 'all' ? 1 : 0) + (filters.dateFrom || filters.dateTo ? 1 : 0);
     const hasFilters = !!filters.search || activeCount > 0;
@@ -299,11 +312,13 @@ export function TransactionsPage() {
             <div className="flex items-start gap-3">
                 <div className="mr-auto">
                     <h1 className="text-title-lg font-semibold text-ink">Spend</h1>
-                    <p className="text-ink-faint text-label mt-0.5">
-                        {visibleTransactions.length} {visibleTransactions.length === 1 ? 'entry' : 'entries'}
-                        {spentShown > 0 && <> · <Money amount={spentShown} trimZero /> out</>}
-                        {incomeShown > 0 && <> · <Money amount={incomeShown} trimZero /> in</>}
-                    </p>
+                    {hasFilters && (
+                        <p className="text-ink-faint text-label mt-0.5">
+                            {visibleTransactions.length} {visibleTransactions.length === 1 ? 'entry' : 'entries'}
+                            {spentShown > 0 && <> · <Money amount={spentShown} /> out</>}
+                            {incomeShown > 0 && <> · <Money amount={incomeShown} /> in</>}
+                        </p>
+                    )}
                 </div>
                 {transactions.length > 0 && (
                     <Button variant="ghost" onClick={() => setTidy('open')}>

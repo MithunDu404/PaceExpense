@@ -57,8 +57,8 @@ together; no `dark:` overrides in JSX.
 - All figures: `font-variant-numeric: tabular-nums lining-nums`.
 - Money goes through `formatMoneyParts()` (`src/shared/lib/currency.ts`): locale grouping
   (INR in lakhs/crores), true minus U+2212, explicit `+` for income in lists. On hero-size
-  figures the symbol and minor units are recessed (0.62em, dim/faint, raised). Summaries use
-  whole units; rows keep paise.
+  figures the symbol and minor units are recessed (0.62em, dim/faint, raised). Whole amounts
+  drop ".00" everywhere (`₹189`); paise show only when there are some (`₹45.50`).
 - Sentence case everywhere. No all-caps except the mono instrument labels.
 
 ## 4. Layout and surfaces

@@ -162,5 +162,5 @@ test('an entry needs an amount above zero', async ({ page }) => {
   await form.getByLabel(/^Category/).selectOption({ label: 'Food & Dining' });
   await form.getByRole('button', { name: 'Add expense' }).click();
   await expect(form).toBeVisible();
-  await expect(page.getByText('0 entries')).toBeVisible();
+  await expect(page.getByText('Nothing logged yet')).toBeVisible();
 });

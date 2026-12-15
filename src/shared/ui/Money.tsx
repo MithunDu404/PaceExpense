@@ -13,14 +13,14 @@ interface MoneyProps {
     tone?: 'income' | 'expense' | 'neutral';
     /** hero recesses the symbol and minor units for display-size figures. */
     variant?: 'inline' | 'hero';
-    /** Drops ".00" on whole amounts (summaries); rows keep paise. */
+    /** Drops ".00" on whole amounts (the default); false keeps it, for an amount being typed. */
     trimZero?: boolean;
     className?: string;
 }
 
 /** Locale-correct amount: grouping in the currency's locale, a true minus,
  * tabular lining numerals, and masking. */
-export function Money({ amount, masked = false, signed = false, tone = 'neutral', variant = 'inline', trimZero = false, className }: MoneyProps) {
+export function Money({ amount, masked = false, signed = false, tone = 'neutral', variant = 'inline', trimZero = true, className }: MoneyProps) {
     const { settings, amountsHidden } = useApp();
 
     if (masked || amountsHidden) {

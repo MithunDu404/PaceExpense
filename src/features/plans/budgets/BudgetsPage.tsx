@@ -196,14 +196,14 @@ export function BudgetsPage() {
                     size="sm"
                     options={[{ value: 'monthly', label: 'Month' }, { value: 'all', label: 'All' }]}
                 />
-                {viewMode === 'monthly' && <MonthStepper month={filterMonth} startDay={startDay} onChange={setFilterMonth} className={cn('order-last sm:order-none sm:w-auto sm:flex-none', ask ? 'min-w-40 flex-1' : 'w-full')} />}
+                {viewMode === 'monthly' && <MonthStepper month={filterMonth} startDay={startDay} onChange={setFilterMonth} />}
                 {ask && (
-                    <Button variant="ghost" className="order-last sm:order-none sm:ml-auto" onClick={() => ask(`Plan my budgets for ${periodLabel(viewMode === 'monthly' ? filterMonth : thisMonth, startDay)} from what I usually spend`)}>
+                    <Button variant="ghost" className="order-last w-full justify-start sm:w-auto sm:order-none sm:ml-auto" onClick={() => ask(`Plan my budgets for ${periodLabel(viewMode === 'monthly' ? filterMonth : thisMonth, startDay)} from what I usually spend`)}>
                         <MessageCircle className="w-4 h-4" strokeWidth={1.5} /> Plan it for me
                     </Button>
                 )}
-                <Button variant="secondary" className={ask ? 'ml-auto sm:ml-0' : 'ml-auto'} onClick={openNew}>
-                    <Plus className="w-4 h-4" /> New budget
+                <Button variant="secondary" className={ask ? 'ml-auto sm:ml-0' : 'ml-auto'} onClick={openNew} aria-label="New budget">
+                    <Plus className="w-4 h-4" /><span className="hidden sm:inline">New budget</span>
                 </Button>
             </div>
 
@@ -252,7 +252,12 @@ export function BudgetsPage() {
                             const first = categoryById.get(budget.categoryIds[0]);
                             const elapsed = elapsedShare(budget, today, startDay);
                             const aheadOfPace = elapsed !== null && budget.amount > 0 && spent / budget.amount > elapsed + 0.05;
-                            const status = isOver ? 'Over budget' : aheadOfPace ? 'Ahead of pace' : elapsed !== null ? 'On pace' : `${Math.round(budget.amount > 0 ? (spent / budget.amount) * 100 : 0)}% used`;
+                            const status = isOver ? 'Over budget' : aheadOfPace ? 'Over pace' : elapsed !== null ? 'On pace' : `${Math.round(budget.amount > 0 ? (spent / budget.amount) * 100 : 0)}% used`;
+                            const dated = viewMode === 'all' || budget.timelineType === 'custom';
+                            const subtitle = [
+                                dated && budgetLabel(budget, startDay),
+                                linked.length === 0 ? 'Entries picked by hand' : linked.length > 1 && linked.join(', '),
+                            ].filter(Boolean).join(' · ');
 
                             return (
                                 <li key={budget.id} className="border-b border-line">
@@ -271,14 +276,10 @@ export function BudgetsPage() {
                                             />
                                             <span className="min-w-0 flex-1">
                                                 <span className="block text-body font-semibold text-ink truncate">{budget.name}</span>
-                                                <span className="block text-label text-ink-faint truncate mt-0.5">
-                                                    {viewMode === 'all' || budget.timelineType === 'custom' ? `${budgetLabel(budget, startDay)} · ` : ''}
-                                                    {linked.length ? linked.join(', ') : 'No categories: pick entries by hand'}
-                                                </span>
+                                                {subtitle && <span className="block text-label text-ink-faint truncate mt-0.5">{subtitle}</span>}
                                             </span>
-                                            <span className={cn('text-right shrink-0', isOver ? 'text-accent-ink' : 'text-ink')}>
-                                                <Money amount={Math.abs(remaining)} trimZero className="block text-title font-medium" />
-                                                <span className="block text-label text-ink-faint">{isOver ? 'over' : 'left'}</span>
+                                            <span className={cn('text-right shrink-0 text-body font-medium', isOver ? 'text-accent-ink' : 'text-ink')}>
+                                                <Money amount={Math.abs(remaining)} /> {isOver ? 'over' : 'left'}
                                             </span>
                                             <ChevronRight className="w-4 h-4 mt-1 shrink-0 text-ink-faint group-hover:text-ink transition-colors" strokeWidth={1.5} aria-hidden="true" />
                                         </span>
@@ -294,7 +295,7 @@ export function BudgetsPage() {
                                         </span>
                                         <span className="flex justify-between gap-3 mt-2 ml-12 mr-7 text-label text-ink-faint">
                                             <span><Money amount={spent} trimZero /> of <Money amount={budget.amount} trimZero /></span>
-                                            <span className={aheadOfPace || isOver ? 'text-accent-ink' : undefined}>{status}</span>
+                                            {status !== 'On pace' && <span className={aheadOfPace || isOver ? 'text-accent-ink' : undefined}>{status}</span>}
                                         </span>
                                     </button>
                                 </li>

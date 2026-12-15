@@ -16,7 +16,7 @@ import { pickFile, PHOTO_TYPES } from '@/shared/lib/pickFile';
 import { Button } from '@/shared/ui/Button';
 import { Segmented } from '@/shared/ui/Segmented';
 import { Input } from '@/shared/ui/Input';
-import { DateField } from '@/shared/ui/DateField';
+import { DayButton } from '@/shared/ui/DateField';
 import { CategoryGlyph } from '@/shared/ui/CategoryIcon';
 import { categoryForDescription } from '@/shared/lib/categoryGuess';
 import { checkEntry, matchDescriptions, pressKey, repeats, topCategories, usualAmounts, type Repeat } from '@/features/capture/captureMemory';
@@ -334,7 +334,7 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
                         enterKeyHint="done"
                         placeholder="Note"
                     />
-                    <DateField aria-label="Date" value={date} onChange={e => setDate(e.target.value || today())} className="w-[9.5rem]" />
+                    <DayButton value={date} onChange={day => setDate(day || today())} />
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 short:gap-1.5" role="group" aria-label="Keypad">

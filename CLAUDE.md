@@ -128,8 +128,9 @@ sign-out live in the account sheet behind the header avatar. The header is mobil
 desktop the hide-amounts eye sits in the sidebar footer. `n` opens `AddSheet` and `/`
 opens Ask Pace anywhere.
 Spend filters (type, category, period, sort) sit behind one Filters button and show as removable
-chips. Transaction, budget, goal and category rows open their edit sheet on tap; delete lives in
-that sheet (pointer devices also get hover edit/delete on Spend rows). Form sheets have no
+chips; their totals show only while filtering. Transaction, budget, goal and category rows open their edit sheet on tap; delete lives in
+that sheet (a finger can also swipe a Spend row left to delete it with Undo, `useSwipeAction`; pointer devices get hover edit/delete).
+Rows show the category and marks for a note or tags, not their text. Home shows at most two notices (actions first). Form sheets have no
 Cancel button: the ×, Escape, the backdrop and a drag down already close them.
 `/transactions` takes `?category=&month=` and `/analytics` takes `?month=`, validated in
 `shared/lib/searchParams.ts` (Insights category rows deep-link into a filtered Spend). Pages are lazy (`app/pages.ts`): the
@@ -263,7 +264,7 @@ An outside agent (Claude's voice mode, or any MCP client) runs Pace through one 
   that isn't fully sure. Prefer extending the parser over adding model calls. Drafts with no category get one from
   the user's history (`categoryForDescription`, `shared/lib/categoryGuess.ts`).
 - Manual entry is `features/capture/AddSheet.tsx` (the + key and Home's Add): amount-first
-  keypad that also takes a physical keyboard, frequent-category chips, "log again" repeats,
+  keypad, the day as words (`DayButton`, opening the device's date picker) that also takes a physical keyboard, frequent-category chips, "log again" repeats,
   and a category remembered from the description. Its rules live in `captureMemory.ts`
   (pure, tested). `TransactionModal` remains the full form for editing and the Spend page.
 - History-based suggestions are plain code, no model. All pure and tested; derive from them rather
@@ -330,7 +331,7 @@ genuinely floating surfaces. Compose classes with `cn()` from `src/shared/lib/cn
 
 **Currency:** render amounts through `<Money>` (or `useFormatCurrency()` when you need a raw
 string). `Money` uses `formatMoneyParts`: locale grouping, a true minus (U+2212), tabular
-numerals, `variant="hero"` to recess the symbol and paise, `trimZero` for summaries. Never hardcode `₹` or any symbol in JSX — currency and locale come from `settings`
+numerals, `variant="hero"` to recess the symbol and paise; whole amounts drop ".00" by default (`trimZero={false}` keeps it). Never hardcode `₹` or any symbol in JSX — currency and locale come from `settings`
 via `src/shared/lib/currency.ts`.
 
 **Icons:** Lucide React only.

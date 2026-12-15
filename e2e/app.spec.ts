@@ -43,8 +43,9 @@ test('adding an expense shows it in the list and the exact total', async ({ page
     await expect(page.getByRole('table', { name: 'Transactions' }).getByText(description)).toBeVisible();
   }
 
-  await expect(page.getByText('2 entries')).toBeVisible();
-  await expect(page.getByText('₹0.30', { exact: true })).toHaveCount(2);
+  await expect(page.getByRole('row', { name: /Open to edit$/ })).toHaveCount(2);
+  // The day's total.
+  await expect(page.getByText('₹0.30', { exact: true })).toHaveCount(1);
 });
 
 test('data survives a reload (IndexedDB persistence)', async ({ page }) => {

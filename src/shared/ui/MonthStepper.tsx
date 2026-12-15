@@ -19,11 +19,11 @@ export function MonthStepper({ month, startDay, onChange, max, className }: Mont
     const atMax = max !== undefined && month >= max;
     const arrow = 'h-10 w-10 lg:h-8 lg:w-8 inline-flex items-center justify-center rounded-md text-ink-dim hover:bg-raised hover:text-ink transition-colors disabled:opacity-30 disabled:pointer-events-none';
     return (
-        <div className={cn('inline-flex items-center rounded-md border border-line', className)}>
+        <div className={cn('inline-flex items-center', className)}>
             <button type="button" onClick={() => onChange(shiftPeriod(month, -1))} aria-label="Previous month" className={arrow}>
                 <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
             </button>
-            <span className={cn('flex-1 unit-label text-ink text-center', startDay === 1 ? 'min-w-[6.5rem]' : 'min-w-[8.5rem] px-1')} aria-live="polite">
+            <span className={cn('flex-1 unit-label text-ink text-center', startDay === 1 ? 'min-w-[4.75rem]' : 'min-w-[8.5rem] px-1')} aria-live="polite">
                 {startDay === 1 ? format(parseISO(`${month}-01`), 'MMM yyyy') : periodLabel(month, startDay)}
             </span>
             <button type="button" onClick={() => onChange(shiftPeriod(month, 1))} disabled={atMax} aria-label="Next month" className={arrow}>

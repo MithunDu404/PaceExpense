@@ -6,6 +6,7 @@ import { useApp } from '@/shared/context/AppContext';
 import { useBackup } from '@/shared/context/BackupContext';
 import { FEATURES } from '@/shared/lib/mode';
 import { useToday } from '@/shared/hooks/useToday';
+import { dayKey, dayNumber } from '@/shared/lib/days';
 import { periodEnd, periodLabel, shiftPeriod } from '@/shared/lib/cycle';
 import { lastWeekReview, notes } from '@/shared/lib/insights';
 import { PaceMeter } from '@/shared/ui/PaceMeter';
@@ -160,7 +161,7 @@ function Hero({ model, onPlan }: { model: PaceModel; onPlan: () => void }) {
                 )}
                 <span className={cn('inline-flex items-center gap-1.5', gap > 0 ? 'text-accent-ink' : 'text-income-ink')}>
                     <span className="h-1.5 w-1.5 rounded-[1px] bg-current" aria-hidden="true" />
-                    {gap === 0 ? 'On pace' : <><Money amount={Math.abs(gap)} trimZero /> {gap > 0 ? 'ahead of pace' : 'under pace'}</>}
+                    {gap === 0 ? 'On pace' : <><Money amount={Math.abs(gap)} trimZero /> {gap > 0 ? 'over pace' : 'under pace'}</>}
                 </span>
             </p>
         </>
@@ -168,7 +169,7 @@ function Hero({ model, onPlan }: { model: PaceModel; onPlan: () => void }) {
 }
 
 export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => void }) {
-    const { transactions, budgets, categories, isIncomeLocked, justAddedId, settings, addTransaction } = useApp();
+    const { transactions, budgets, isIncomeLocked, justAddedId, settings, addTransaction } = useApp();
     const model = usePaceModel();
     const navigate = useNavigate();
     const today = useToday();
@@ -190,7 +191,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
         [transactions, budgets, model.monthKey, today, startDay],
     );
 
-    const categoryName = (id: string | null) => (id && categories.find(c => c.id === id)?.name) || 'Uncategorised';
+    const dayName = (date: string) => {
+        const ago = dayNumber(dayKey(today)) - dayNumber(date);
+        return ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : format(parseISO(date), 'd MMM');
+    };
     const recent = model.recent;
     const hasIncome = transactions.some(t => t.type === 'income');
     const showWrap = wrap !== null && wrap.spent > 0;
@@ -210,6 +214,37 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
         date: format(today, 'yyyy-MM-dd'),
     });
 
+    // Things to act on first, then news; never more than two at once.
+    const nudges: ReactNode[] = [
+        ...due.map(d => (
+            <DueNudge key={`due|${d.type}|${d.categoryId}|${d.description}`} entry={d} masked={isIncomeLocked && d.type === 'income'} onLog={() => logDue(d)} />
+        )),
+        showBackup && <BackupNudge key="backup" />,
+        attention?.kind === 'budget-projection' && (
+            <Nudge key="attention" attention onClick={() => onNavigate('budgets')}>
+                <span className="text-ink font-medium">{attention.budgetName}</span>
+                {attention.already
+                    ? <> is <Money amount={attention.over} /> over budget.</>
+                    : <> is heading <Money amount={attention.over} /> over by {format(periodEnd(model.monthKey, startDay), 'd MMM')}.</>}
+            </Nudge>
+        ),
+        showWrap && (
+            <Nudge key="wrap" onClick={() => void navigate({ to: '/analytics', search: { month: lastMonth } })}>
+                <span className="text-ink font-medium">{startDay === 1 ? periodLabel(lastMonth, 1, 'name') : 'Last cycle'}:</span>{' '}
+                <Money amount={wrap.spent} /> spent
+                {wrap.keptPct !== null && !isIncomeLocked && <>, {formatPercent(wrap.keptPct)} kept</>}
+            </Nudge>
+        ),
+        showWeek && (
+            <Nudge key="week" onClick={() => void navigate({ to: '/analytics' })}>
+                <span className="text-ink font-medium">Last week:</span> <Money amount={week.spent} /> spent
+                {week.before > 0 && week.spent !== week.before && (
+                    <>, <Money amount={Math.abs(week.spent - week.before)} /> {week.spent < week.before ? 'less' : 'more'} than before</>
+                )}
+            </Nudge>
+        ),
+    ].filter(Boolean);
+
     return (
         <div className="mx-auto max-w-[1120px] lg:px-4">
             <h1 className="sr-only">Home</h1>
@@ -218,60 +253,24 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
             <div className="grid gap-12 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-16 lg:items-start">
                 <section aria-label="This month">
                     <Hero model={model} onPlan={() => onNavigate('budgets')} />
-                    {(attention || due.length > 0 || showBackup || showWrap || showWeek) && (
-                        <div className="mt-6 border-t border-line">
-                            {attention?.kind === 'budget-projection' && (
-                                <Nudge attention onClick={() => onNavigate('budgets')}>
-                                    <span className="text-ink font-medium">{attention.budgetName}</span>
-                                    {attention.already
-                                        ? <> is <Money amount={attention.over} trimZero /> over budget.</>
-                                        : <> is heading <Money amount={attention.over} trimZero /> over by {format(periodEnd(model.monthKey, startDay), 'd MMM')}.</>}
-                                </Nudge>
-                            )}
-                            {due.map(d => (
-                                <DueNudge key={`${d.type}|${d.categoryId}|${d.description}`} entry={d} masked={isIncomeLocked && d.type === 'income'} onLog={() => logDue(d)} />
-                            ))}
-                            {showBackup && <BackupNudge />}
-                            {showWrap && (
-                                <Nudge onClick={() => void navigate({ to: '/analytics', search: { month: lastMonth } })}>
-                                    <span className="text-ink font-medium">{startDay === 1 ? periodLabel(lastMonth, 1, 'name') : 'Last cycle'} wrap:</span>{' '}
-                                    <Money amount={wrap.spent} trimZero /> spent
-                                    {wrap.keptPct !== null && !isIncomeLocked && <>, {formatPercent(wrap.keptPct)} kept</>}
-                                </Nudge>
-                            )}
-                            {showWeek && (
-                                <Nudge onClick={() => void navigate({ to: '/analytics' })}>
-                                    <span className="text-ink font-medium">Last week:</span> <Money amount={week.spent} trimZero /> spent
-                                    {week.before > 0 && week.spent !== week.before && (
-                                        <>, <Money amount={Math.abs(week.spent - week.before)} trimZero /> {week.spent < week.before ? 'less' : 'more'} than the week before</>
-                                    )}
-                                    {week.topCategoryId && <>. Most went to {categoryName(week.topCategoryId)}</>}.
-                                </Nudge>
-                            )}
-                        </div>
-                    )}
+                    {nudges.length > 0 && <div className="mt-6 border-t border-line">{nudges.slice(0, 2)}</div>}
                     {model.target !== null && <PaceDial model={model} />}
 
                     {!firstRun && (
                     <div className="mt-8 overflow-hidden border-y border-line">
-                    {/* Shifted left so the rule before each line's first figure is cut off. */}
-                    <div className="flex flex-wrap -ml-[13px]">
-                        <div className="flex flex-[1_1_45%]">
-                        <Readout label="In" tone="income"><Money amount={Math.round(model.income)} masked={isIncomeLocked} trimZero /></Readout>
-                        <Readout label="Out"><Money amount={Math.round(model.spent)} trimZero /></Readout>
-                        </div>
-                        <div className="flex flex-[1_1_45%]">
-                        <Readout label="Net"><Money amount={Math.round(model.net)} masked={isIncomeLocked} signed trimZero /></Readout>
-                        <Readout label="Saved">
+                    {/* Shifted left so the rule before the first figure is cut off. */}
+                    <div className="flex -ml-[13px]">
+                        <Readout label="In" tone="income"><Money amount={Math.round(model.income)} masked={isIncomeLocked} /></Readout>
+                        <Readout label="Out"><Money amount={Math.round(model.spent)} /></Readout>
+                        <Readout label="Kept">
                             {isIncomeLocked ? <Money amount={0} masked /> : <span className="num">{model.savingsRate === null ? '—' : formatPercent(model.savingsRate)}</span>}
                         </Readout>
-                        </div>
                     </div>
                     </div>
                     )}
                     {model.target !== null && model.outsideBudgets > 0 && (
                         <p className="mt-3 text-label text-ink-faint">
-                            <Money amount={model.outsideBudgets} trimZero /> of spending sits outside your budgets and doesn't count toward pace.
+                            Plus <Money amount={model.outsideBudgets} /> outside your budgets, not counted in pace.
                         </p>
                     )}
                 </section>
@@ -342,7 +341,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
                                     <CategoryMark code={t.code} color={t.color} icon={t.icon} name={t.categoryName} />
                                     <span className="min-w-0">
                                         <span className="block text-body font-medium text-ink truncate">{t.description}</span>
-                                        <span className="block text-label text-ink-faint mt-0.5 truncate">{t.categoryName} · {format(parseISO(t.date), 'd MMM')}</span>
+                                        <span className="block text-label text-ink-faint mt-0.5 truncate">{t.categoryName} · {dayName(t.date)}</span>
                                     </span>
                                     <Money amount={t.type === 'income' ? t.amount : -t.amount} signed className="text-body font-medium text-right" />
                                 </button>

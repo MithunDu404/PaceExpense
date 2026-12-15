@@ -159,6 +159,15 @@ Nothing had been deployed, so there was no data to move. Earlier entries in this
 - The owner's Neon project is set up (Singapore, Postgres 18): sign-in, Data API and the schema are live in production, with no accounts yet.
 - Checked on a temporary branch of the real project, since deleted: sign-up, saving, undo, the agent, password change and reset, sign-out, and that two accounts can't see each other. It found one fault the tests had missed (functions may not call `auth.uid()` on Neon); fixed, and the test database is now as strict.
 
+## Done (phone UX and minimalism pass, 2026-12-15)
+
+Walked every screen at 375×812 on 4½ months of sample data and compared with Cashew, Copilot, Monzo and others.
+- Amounts drop ".00" everywhere (₹189, ₹45.50); the Home hero no longer shows paise.
+- Home: at most two notices (due bills and backup first); In / Out / Kept instead of a four-column strip that was cut off on phones; a shorter outside-budgets line; "over pace" instead of the misleading "ahead of pace"; recent rows say Today / Yesterday.
+- Spend: all-time totals only while filtering; notes and tags as small marks; swipe a row left to delete it, with Undo and a light vibration on Android.
+- Plan: toolbar on one line on phones (+ alone, unboxed month stepper); single-category budgets lose the repeated category line; "On pace" is no longer printed, only when off pace.
+- Add sheet: the day reads "Today" and opens the phone's own date picker, giving the note field room.
+
 ## Next (going online)
 
 1. Owner: README "Put it online" from step 2 (Vercel), then "Voice agent".
