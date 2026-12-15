@@ -168,6 +168,16 @@ Walked every screen at 375×812 on 4½ months of sample data and compared with C
 - Plan: toolbar on one line on phones (+ alone, unboxed month stepper); single-category budgets lose the repeated category line; "On pace" is no longer printed, only when off pace.
 - Add sheet: the day reads "Today" and opens the phone's own date picker, giving the note field room.
 
+## Done (Gemini from Google AI Studio, 2026-12-15)
+
+Beside OpenRouter, Deepgram and the browser's recognition, which stay the defaults:
+- Settings → AI: a Google AI Studio key (checked against the key's model list), OpenRouter or Google per model, a dictation choice (Browser / Deepgram / Gemini), three Gemini Decision switches, and Talk to Pace (voice, language, thinking).
+- Gemini dictation (Transcribe Live) over the Live WebSocket with the key; Decision for the category, a photo pre-check and vague names; Talk to Pace with Gemini Live and Ask Pace's lookups, changes still on Apply.
+- Checked from the app's page in a browser that Google answers cross-origin calls (decisions, models, the OpenAI endpoint, auth_tokens, the Live socket), so no server route.
+- Settings → AI simplified after the owner's first try (like intelligent-ui's): Keys as a list (what each is for, •••• last four, Add / change / remove, saved only once the check passes); Models as one list per use with OpenRouter and Google groups; Voice (dictation, Talk to Pace); Quick checks. Gemini dictation always detects the language.
+- Talk to Pace: a tool call that comes before the words that asked for it no longer puts its cards on the previous answer; invalid proposed actions are reported to the model, which may only mention Apply once something was shown.
+- Tests: config migration, the dictation and Live protocols against a fake socket, Decision and each use with mocked fetch (429, refused key), Google routing; e2e for Settings, the category pick, a used-up limit and the photo check.
+
 ## Next (going online)
 
 1. Owner: README "Put it online" from step 2 (Vercel), then "Voice agent".

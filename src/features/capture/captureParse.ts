@@ -6,6 +6,8 @@ import { categoryForDescription } from '@/shared/lib/categoryGuess';
 export interface LocalParseResult {
     drafts: DraftTransaction[];
     allHighConfidence: boolean;
+    /** Per draft: everything was read but the category. */
+    categoryOnly: boolean[];
 }
 
 interface CategoryHistory {
@@ -162,7 +164,7 @@ function splitMessages(lines: string[]): string[] {
     return messages.length > 0 ? messages : lead ? [lead] : [];
 }
 
-type Reading = Pick<DraftTransaction, 'amount' | 'type' | 'description' | 'categoryId' | 'date' | 'sourceLine'> & { sure: boolean };
+type Reading = Pick<DraftTransaction, 'amount' | 'type' | 'description' | 'categoryId' | 'date' | 'sourceLine'> & { sure: boolean; categoryOnly: boolean };
 
 function readMessage(line: string, today: Date, history: CategoryHistory): Reading {
     const { text, dates } = liftDates(line, today);
@@ -178,6 +180,7 @@ function readMessage(line: string, today: Date, history: CategoryHistory): Readi
         date: format(dates[0] ?? today, 'yyyy-MM-dd'),
         sourceLine: line,
         sure: !!amount && !!payee && !!categoryId && !!dates[0],
+        categoryOnly: !!amount && !!payee && !categoryId && !!dates[0],
     };
 }
 
@@ -249,6 +252,7 @@ function readNote(line: string, today: Date, history: CategoryHistory): Reading[
             date: format(given?.date ?? today, 'yyyy-MM-dd'),
             sourceLine: clauses.length > 1 ? clause.replaceAll(DATE_MARK, ' ').replace(/\s+/g, ' ').trim() : line,
             sure: amounts.length === 1 && !!categoryId && !!description && !shared && given?.date !== null && !UNSURE.test(clause),
+            categoryOnly: amounts.length === 1 && !categoryId && !!description && !shared && given?.date !== null && !UNSURE.test(clause),
         };
     });
 }
@@ -268,12 +272,16 @@ export function parseCaptureTextLocally(rawText: string, history: CategoryHistor
         ? splitMessages(lines).map((l) => readMessage(l, today, history))
         : lines.flatMap((l) => readNote(l, today, history));
 
-    const drafts = readings.map(({ sure, ...reading }, index): DraftTransaction => ({
-        ...reading,
+    const drafts = readings.map(({ sure, amount, type, description, categoryId, date, sourceLine }, index): DraftTransaction => ({
+        amount, type, description, categoryId, date, sourceLine,
         key: `local-${index}-${Date.now()}`,
         confidence: sure ? 'high' : 'low',
         source: 'local',
         included: true,
     }));
-    return { drafts, allHighConfidence: drafts.length > 0 && drafts.every((d) => d.confidence === 'high') };
+    return {
+        drafts,
+        allHighConfidence: drafts.length > 0 && drafts.every((d) => d.confidence === 'high'),
+        categoryOnly: readings.map((r) => r.categoryOnly),
+    };
 }

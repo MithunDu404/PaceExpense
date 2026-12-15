@@ -81,7 +81,7 @@ const changePassword = (current: string, next: string) => attempt(() => authRequ
 const signOut = async () => {
     const problem = await attempt(signOutHere);
     // The next person on this device must not use this one's keys.
-    if (!problem) setAiConfig({ openrouterKey: '', deepgramKey: '' });
+    if (!problem) setAiConfig({ openrouterKey: '', deepgramKey: '', geminiKey: '' });
     return problem;
 };
 

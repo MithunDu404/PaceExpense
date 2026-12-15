@@ -8,6 +8,7 @@ import { useAiReady } from '@/shared/ai/aiConfig';
 import { suggestNames } from '@/shared/ai/names';
 import { deleteTransactions, saveTransactions } from '@/shared/data/db';
 import { duplicateGroups, mergeCopies, tidyCandidates } from '@/features/transactions/tidy';
+import { vagueByDecision } from '@/features/transactions/vagueCheck';
 import { Sheet } from '@/shared/ui/Sheet';
 import { Button } from '@/shared/ui/Button';
 import { Money } from '@/shared/ui/Money';
@@ -35,10 +36,17 @@ export function TidySheet({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
     const visible = useMemo(() => (!isOpen ? NONE : isIncomeLocked ? transactions.filter(t => t.type !== 'income') : transactions), [isOpen, transactions, isIncomeLocked]);
     const byId = useMemo(() => new Map(visible.map(t => [t.id, t])), [visible]);
     const groups = useMemo(() => duplicateGroups(visible), [visible]);
-    const candidates = useMemo(() => tidyCandidates(visible, categories), [visible, categories]);
+    const found = useMemo(() => tidyCandidates(visible, categories), [visible, categories]);
+    /** Entries Gemini Decision called vague, beside the pattern check. */
+    const [geminiVague, setGeminiVague] = useState<ReadonlySet<string> | null>(null);
+    const candidates = useMemo(() => {
+        if (!geminiVague?.size) return found;
+        const ids = new Set(found.map(t => t.id));
+        return [...found, ...visible.filter(t => geminiVague.has(t.id) && !ids.has(t.id))];
+    }, [found, geminiVague, visible]);
     const [dropped, setDropped] = useState<ReadonlySet<string>>(new Set());
     const [fixes, setFixes] = useState<Fix[] | null>(null);
-    const [busy, setBusy] = useState<'asking' | 'applying' | null>(null);
+    const [busy, setBusy] = useState<'asking' | 'checking' | 'applying' | null>(null);
     const [progress, setProgress] = useState('');
     const [problem, setProblem] = useState<string | null>(null);
     const request = useRef<AbortController | null>(null);
@@ -48,9 +56,32 @@ export function TidySheet({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
         request.current?.abort();
         setDropped(new Set());
         setFixes(null);
+        setGeminiVague(null);
         setProblem(null);
         setBusy(null);
         onClose();
+    };
+
+    const checkNames = async () => {
+        const mine = new AbortController();
+        request.current = mine;
+        setProblem(null);
+        setProgress('');
+        setBusy('checking');
+        try {
+            const result = await vagueByDecision(visible, new Set(found.map(t => t.id)), {
+                signal: mine.signal,
+                onProgress: (done, total) => setProgress(` ${done} of ${total}`),
+            });
+            if (mine.signal.aborted) return;
+            setGeminiVague(result.ids);
+            setFixes(null);
+            if (result.problem) setProblem(`Gemini Decision stopped partway: ${result.problem}`);
+        } catch (err) {
+            if (!mine.signal.aborted) setProblem(`Gemini Decision couldn't check the names: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            if (request.current === mine) setBusy(null);
+        }
     };
 
     const suggest = async () => {
@@ -110,7 +141,7 @@ export function TidySheet({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
     };
 
     const set = (id: string, patch: Partial<Fix>) => setFixes(prev => prev?.map(f => (f.id === id ? { ...f, ...patch } : f)) ?? null);
-    const nothing = groups.length === 0 && candidates.length === 0;
+    const nothing = groups.length === 0 && candidates.length === 0 && !ai.decide.vague;
 
     return (
         <Sheet
@@ -159,17 +190,29 @@ export function TidySheet({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
                     </section>
                 )}
 
+                {ai.decide.vague && geminiVague === null && (
+                    <section aria-label="Vague names" className="space-y-2">
+                        <Button variant="secondary" onClick={() => void checkNames()} loading={busy === 'checking'} disabled={!!busy && busy !== 'checking'}>
+                            {busy === 'checking' ? `Checking names…${progress}` : 'Find vague names with Gemini'}
+                        </Button>
+                        <p className="text-label text-ink-faint">Asks about your 50 newest distinct names that look fine to the pattern check.</p>
+                    </section>
+                )}
+                {geminiVague !== null && geminiVague.size === 0 && !problem && (
+                    <p className="text-label text-ink-faint">Gemini found no other vague names.</p>
+                )}
+
                 {candidates.length > 0 && (
                     <section aria-label="Names and categories" className="space-y-3">
                         <div>
                             <p className="text-body text-ink font-medium">{candidates.length} {candidates.length === 1 ? 'entry needs' : 'entries need'} a clearer name or category</p>
-                            <p className="text-label text-ink-faint">Bank-style names like &ldquo;UPI/DR/4123…&rdquo;, or filed under Other.</p>
+                            <p className="text-label text-ink-faint">Bank-style names like &ldquo;UPI/DR/4123…&rdquo;, filed under Other{geminiVague?.size ? ', or called vague by Gemini' : ''}.</p>
                         </div>
                         {fixes === null ? (
                             ai.own ? (
                                 <Button variant="secondary" onClick={() => void suggest()} loading={busy === 'asking'}>{busy === 'asking' ? `Asking for better names…${progress}` : 'Suggest names and categories'}</Button>
                             ) : (
-                                <p className="text-label text-ink-faint">Add your OpenRouter key in Settings and Pace can suggest them.</p>
+                                <p className="text-label text-ink-faint">Add an AI key in Settings and Pace can suggest them.</p>
                             )
                         ) : fixes.length === 0 ? (
                             <p className="text-label text-ink-faint">No better names came back for these.</p>

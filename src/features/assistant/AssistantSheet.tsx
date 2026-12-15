@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Check, Mic, RotateCcw, SendHorizonal, Square, Undo2 } from 'lucide-react';
+import { AudioLines, Check, Mic, RotateCcw, SendHorizonal, Square, Undo2 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/shared/context/AuthContext';
 import { queryKeys, useApp } from '@/shared/context/AppContext';
 import { useFormatCurrency } from '@/shared/hooks/useData';
-import { useAiReady } from '@/shared/ai/aiConfig';
-import { useVoice } from '@/shared/hooks/useVoice';
+import { getAiConfig, useAiReady } from '@/shared/ai/aiConfig';
+import { micError, useVoice } from '@/shared/hooks/useVoice';
 import ChatBubbleContent from '@/features/assistant/ChatBubbleContent';
 import { askPace, type Turn } from '@/features/assistant/agent';
-import { Refs } from '@/features/assistant/context';
+import { buildContext, Refs, type FinanceData } from '@/features/assistant/context';
+import { LiveSession, liveSetup } from '@/features/assistant/live';
+import { LIVE_TOOLS, liveSystem, runLiveTools } from '@/features/assistant/liveTools';
 import type { ChatChart } from '@/shared/types/chat';
 import { apply, propose, type Proposal, type Store } from '@/features/assistant/actions';
 import { Button } from '@/shared/ui/Button';
@@ -102,6 +104,14 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
     const refs = useRef(new Refs());
     const voice = useVoice({ onInterrupted: heard => setDraft(prev => [prev.trim(), heard].filter(Boolean).join(' ')) });
     const queryKey = useMemo(() => ['finance-assistant', user?.id ?? 'guest'], [user?.id]);
+    const live = useRef<LiveSession | null>(null);
+    const [talk, setTalk] = useState<'off' | 'starting' | 'on'>('off');
+    const [speaking, setSpeaking] = useState(false);
+    const [talkError, setTalkError] = useState<string | null>(null);
+    /** The bubbles of the spoken turn in progress. A tool call ends Google's
+     * turn before the spoken answer comes, so the answer bubble stays open
+     * until the person speaks again. */
+    const turn = useRef<{ user: string | null; heard: string; ai: string | null; spoke: boolean }>({ user: null, heard: '', ai: null, spoke: false });
 
     const store: Store = {
         transactions: app.transactions,
@@ -175,6 +185,113 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
         },
     });
 
+    const financeData = (s: Store): FinanceData => ({
+        transactions: s.transactions, categories: s.categories, budgets: s.budgets, goals: s.goals,
+        settings: app.settings, incomeHidden: s.incomeHidden,
+    });
+
+    const updateBubble = (id: string, update: (m: Bubble) => Bubble) => setMessages(prev => prev.map(m => (m.id === id ? update(m) : m)));
+
+    const aiBubble = (): string => {
+        if (turn.current.ai) return turn.current.ai;
+        const id = crypto.randomUUID();
+        turn.current.ai = id;
+        setMessages(prev => [...prev, { id, role: 'ai', text: '', status: 'sent', withIncome: !app.isIncomeLocked }]);
+        return id;
+    };
+
+    const endTalk = () => {
+        live.current?.end();
+        live.current = null;
+        turn.current = { user: null, heard: '', ai: null, spoke: false };
+        setTalk('off');
+        setSpeaking(false);
+    };
+
+    const startTalk = async () => {
+        if (live.current) return;
+        voice.cancel();
+        setTalkError(null);
+        setTalk('starting');
+        const config = getAiConfig();
+        const system = liveSystem(buildContext(financeData(fresh()), new Date(), refs.current), latest.current.incomeHidden);
+        const choice = { voice: config.liveVoice, language: config.liveLanguage, thinking: config.liveThinking };
+        const session = new LiveSession(config.geminiKey.trim(), handle => liveSetup(system, LIVE_TOOLS, choice, handle), {
+            onHeard: (text, final) => {
+                // Google may send the last words heard after the tool call they led to:
+                // they belong to the same question until the answer has been spoken.
+                if (turn.current.spoke) turn.current = { user: null, heard: '', ai: null, spoke: false };
+                if (!turn.current.user) {
+                    const id = crypto.randomUUID();
+                    const bubble: Bubble = { id, role: 'user', text: '', status: 'sent', withIncome: !app.isIncomeLocked };
+                    const before = turn.current.ai;
+                    turn.current.user = id;
+                    // A tool call can come before the words that asked for it: the question goes above its answer.
+                    setMessages(prev => {
+                        const at = before ? prev.findIndex(m => m.id === before) : -1;
+                        return at === -1 ? [...prev, bubble] : [...prev.slice(0, at), bubble, ...prev.slice(at)];
+                    });
+                }
+                const shown = final ? (turn.current.heard += text) : turn.current.heard + text;
+                updateBubble(turn.current.user!, m => ({ ...m, text: shown.trim() }));
+            },
+            onSaid: text => {
+                turn.current.spoke = true;
+                const id = aiBubble();
+                updateBubble(id, m => ({ ...m, text: m.text + text }));
+            },
+            onTools: async calls => {
+                // A new question whose words haven't arrived yet: its cards go in a new answer.
+                if (turn.current.spoke) turn.current = { user: null, heard: '', ai: null, spoke: false };
+                const s = fresh();
+                const outcome = runLiveTools(calls, financeData(s), refs.current);
+                if (outcome.actions.length) {
+                    const coming = outcome.actions.flatMap(a => (a.kind === 'add_category' ? [a.name] : []));
+                    const cards = outcome.actions.map(a => ({ ...propose(a, s, refs.current, fmt, coming), state: 'ready' as const }));
+                    updateBubble(aiBubble(), m => ({ ...m, cards: [...(m.cards ?? []), ...cards] }));
+                }
+                return outcome.results;
+            },
+            onTurnDone: () => {},
+            onSpeaking: setSpeaking,
+            onError: message => {
+                live.current = null;
+                turn.current = { user: null, heard: '', ai: null, spoke: false };
+                setTalk('off');
+                setSpeaking(false);
+                setTalkError(message);
+            },
+        });
+        live.current = session;
+        try {
+            await session.start();
+            if (live.current === session) setTalk('on');
+        } catch (err) {
+            if (live.current !== session) return;
+            live.current = null;
+            setTalk('off');
+            setTalkError(err instanceof DOMException ? micError(err) : err instanceof Error ? err.message : String(err));
+        }
+    };
+
+    useEffect(() => () => live.current?.end(), []);
+    // The session was told the figures when it began, income included: locking income ends it.
+    const incomeLocked = app.isIncomeLocked;
+    const [lockSeen, setLockSeen] = useState(incomeLocked);
+    if (incomeLocked !== lockSeen) {
+        setLockSeen(incomeLocked);
+        if (incomeLocked) {
+            setTalk('off');
+            setSpeaking(false);
+        }
+    }
+    useEffect(() => {
+        if (!incomeLocked || !live.current) return;
+        live.current.end();
+        live.current = null;
+        turn.current = { user: null, heard: '', ai: null, spoke: false };
+    }, [incomeLocked]);
+
     const updateCard = (cardId: string, patch: Partial<Card>) => setMessages(prev => prev.map(m => (
         m.cards?.some(c => c.id === cardId) ? { ...m, cards: m.cards.map(c => (c.id === cardId ? { ...c, ...patch } : c)) } : m
     )));
@@ -196,6 +313,7 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
         updateCard(card.id, { state: 'applying' });
         const undo = await apply(card, fresh());
         updateCard(card.id, undo ? { state: 'applied', undo } : { state: 'failed' });
+        if (undo) live.current?.say(`(The person tapped Apply: ${card.title}, ${card.detail}.)`, false);
     };
 
     const undoCard = async (card: Card) => {
@@ -227,7 +345,16 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
     const submit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         const value = draft.trim();
-        if (value && !waiting) send.mutate(value);
+        if (!value) return;
+        if (live.current) {
+            if (!live.current.say(value)) return;
+            const id = crypto.randomUUID();
+            turn.current = { user: id, heard: value, ai: null, spoke: false };
+            setMessages(prev => [...prev, { id, role: 'user', text: value, status: 'sent', withIncome: !app.isIncomeLocked }]);
+            setDraft('');
+            return;
+        }
+        if (!waiting) send.mutate(value);
     };
 
     const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -248,8 +375,10 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
 
     const close = () => {
         voice.cancel();
+        endTalk();
         onClose();
     };
+    const talking = talk !== 'off';
 
     const lastAsked = messages.filter(m => m.role === 'user').at(-1)?.id;
     const chips = suggestions?.length ? suggestions : DEFAULT_SUGGESTIONS;
@@ -262,18 +391,30 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
             footer={
                 <div className="space-y-2">
                     {voice.error && <p className="text-label text-danger-ink" role="alert">{voice.error}</p>}
+                    {talkError && <p className="text-label text-danger-ink" role="alert">{talkError}</p>}
+                    {talking && (
+                        <p className="flex items-center gap-2 unit-label text-ink-dim" role="status">
+                            <span className={cn('h-1.5 w-1.5 rounded-[1px]', speaking ? 'bg-ink' : 'bg-accent')} aria-hidden="true" />
+                            {talk === 'starting' ? 'Connecting' : speaking ? 'Pace is speaking. Talk to interrupt' : 'Listening'}
+                        </p>
+                    )}
                     <form onSubmit={submit} className="flex items-end gap-2">
                         <textarea
                             value={listening ? [draft, voice.text].filter(Boolean).join(' ') : draft}
                             readOnly={listening}
                             onChange={e => setDraft(e.target.value)}
                             onKeyDown={onKeyDown}
-                            placeholder={listening ? 'Listening…' : 'Ask or tell Pace…'}
+                            placeholder={listening ? 'Listening…' : talking ? 'Or type to Pace…' : 'Ask or tell Pace…'}
                             aria-label="Ask about your money"
                             rows={1}
                             className="min-h-10 max-h-28 flex-1 resize-none rounded-md border border-line-strong bg-surface px-3 py-2 text-base lg:text-body text-ink placeholder:text-ink-faint"
                         />
-                        {ai.voice && (
+                        {ai.gemini && (
+                            <Button iconOnly type="button" variant={talking ? 'primary' : 'secondary'} onClick={() => (talking ? endTalk() : void startTalk())} aria-label={talking ? 'End the conversation' : 'Talk to Pace'} aria-pressed={talking} disabled={waiting || listening}>
+                                {talking ? <Square className="h-3.5 w-3.5" strokeWidth={2} /> : <AudioLines className="h-4 w-4" strokeWidth={1.5} />}
+                            </Button>
+                        )}
+                        {ai.voice && !talking && (
                             <Button iconOnly type="button" variant={listening ? 'primary' : 'secondary'} onClick={() => void toggleVoice()} aria-label={listening ? 'Stop and send' : 'Speak'} disabled={waiting}>
                                 {listening ? <Square className="h-3.5 w-3.5" strokeWidth={2} /> : <Mic className="h-4 w-4" strokeWidth={1.5} />}
                             </Button>
@@ -283,7 +424,7 @@ export function AssistantSheet({ isOpen, onClose, question, suggestions }: Assis
                                 <Square className="h-3.5 w-3.5" strokeWidth={2} />
                             </Button>
                         ) : (
-                            <Button iconOnly type="submit" variant="primary" disabled={waiting || listening || !draft.trim()} aria-label="Send">
+                            <Button iconOnly type="submit" variant="primary" disabled={waiting || listening || talk === 'starting' || !draft.trim()} aria-label="Send">
                                 <SendHorizonal className="h-4 w-4" strokeWidth={1.5} />
                             </Button>
                         )}

@@ -116,4 +116,45 @@ describe('openrouter', () => {
         expect(names.get('raw 85')).toEqual({ name: 'RAW 85', categoryId: null });
         expect(problem).toMatch(/credits/);
     });
+
+    describe('with Google chosen', () => {
+        beforeEach(() => setAiConfig({ geminiKey: 'AIza-test', textProvider: 'google', visionProvider: 'google', geminiModel: 'gemini-x-flash', geminiVisionModel: 'gemini-x-pro' }));
+        afterEach(() => setAiConfig({ textProvider: 'openrouter', visionProvider: 'openrouter', geminiKey: '' }));
+
+        it("sends the same request to Google's OpenAI-style endpoint, without OpenRouter's headers", async () => {
+            fetchMock.mockResolvedValueOnce(answer('{"a":1}'));
+            expect(await completeJson(z.object({ a: z.number() }), 'x', { messages: [{ role: 'user', content: 'hi' }] })).toEqual({ a: 1 });
+            const [url, init] = fetchMock.mock.calls[0];
+            expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+            expect(init?.headers).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer AIza-test' });
+            const body = JSON.parse(String(init?.body));
+            expect(body.model).toBe('gemini-x-flash');
+            expect(body.response_format.type).toBe('json_schema');
+            expect(body.reasoning).toBeUndefined();
+        });
+
+        it('uses the photo model for photos', async () => {
+            fetchMock.mockResolvedValueOnce(answer('ok'));
+            await complete({ messages: [{ role: 'user', content: 'hi' }], use: 'vision' });
+            expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).model).toBe('gemini-x-pro');
+        });
+
+        it("reads Google's error list and never falls back to OpenRouter", async () => {
+            fetchMock.mockResolvedValue(new Response(JSON.stringify([{ error: { code: 429, message: 'Quota exceeded for metric.', status: 'RESOURCE_EXHAUSTED' } }]), { status: 429 }));
+            await expect(complete({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toMatchObject({ code: 'rate_limited', message: expect.stringContaining('Quota exceeded') });
+            expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith('https://generativelanguage.googleapis.com/'))).toBe(true);
+            fetchMock.mockReset();
+            fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([{ error: { code: 400, message: 'Please pass a valid API key' } }]), { status: 400 }));
+            await expect(complete({ messages: [{ role: 'user', content: 'hi' }], json: { name: 'x', schema: {} } })).rejects.toMatchObject({ code: 'unauthenticated' });
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        });
+
+        it('says what is missing instead of switching provider', async () => {
+            setAiConfig({ geminiModel: '' });
+            await expect(complete({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(/Pick a Google model/);
+            setAiConfig({ geminiKey: '' });
+            await expect(complete({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toMatchObject({ code: 'unauthenticated' });
+            expect(fetchMock).not.toHaveBeenCalled();
+        });
+    });
 });

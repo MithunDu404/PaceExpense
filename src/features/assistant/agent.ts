@@ -4,7 +4,7 @@ import { actionSchema, type Action } from '@/features/assistant/actions';
 import type { ChatChart } from '@/shared/types/chat';
 import { buildContext, runLookup, type FinanceData, type Refs } from '@/features/assistant/context';
 
-const lookupSchema = z.object({
+export const lookupSchema = z.object({
     type: z.enum(['income', 'expense']).nullable().default(null),
     text: z.string().nullable().default(null).describe('words the description must contain, e.g. "swiggy"; null for any'),
     categoryId: z.string().nullable().default(null),

@@ -44,7 +44,7 @@ describe('parseCaptureTextLocally', () => {
     });
 
     it('returns nothing for empty input', () => {
-        expect(parseCaptureTextLocally('   ', { categories, transactions: [] })).toEqual({ drafts: [], allHighConfidence: false });
+        expect(parseCaptureTextLocally('   ', { categories, transactions: [] })).toEqual({ drafts: [], allHighConfidence: false, categoryOnly: [] });
     });
 
     const lived: Transaction[] = ['Lunch', 'Lunch', 'Auto', 'Auto', 'Petrol', 'Petrol', 'Swiggy', 'Swiggy', 'Chai', 'Chai'].map((description, i) => ({

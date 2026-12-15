@@ -1,7 +1,10 @@
 import { useSyncExternalStore } from 'react';
 
 export type VoiceLanguage = 'en' | 'en-IN' | 'multi' | 'hi';
-export type VoiceEngine = 'deepgram' | 'browser';
+export type VoiceEngine = 'deepgram' | 'browser' | 'gemini';
+export type TextProvider = 'openrouter' | 'google';
+export type LiveVoice = 'Zephyr' | 'Puck' | 'Kore' | 'Charon' | 'Aoede' | 'Fenrir' | 'Leda' | 'Orus';
+export type LiveLanguage = 'auto' | 'en-IN' | 'hi-IN';
 
 /** Per device, never synced or put in a backup file: API keys stay where
  * they were typed. */
@@ -13,6 +16,20 @@ export interface AiConfig {
     visionModel: string;
     deepgramKey: string;
     voiceLanguage: VoiceLanguage;
+    /** Google AI Studio key: Gemini dictation, Google text models, Decision and Live. */
+    geminiKey: string;
+    voiceEngine: VoiceEngine;
+    textProvider: TextProvider;
+    visionProvider: TextProvider;
+    /** Google model ids (without "models/"), picked from what the key lists. */
+    geminiModel: string;
+    geminiVisionModel: string;
+    decideCategory: boolean;
+    decideReceipt: boolean;
+    decideVague: boolean;
+    liveVoice: LiveVoice;
+    liveLanguage: LiveLanguage;
+    liveThinking: 'minimal' | 'low';
 }
 
 export const DEFAULT_MODEL = 'openrouter/free';
@@ -23,6 +40,18 @@ const DEFAULTS: AiConfig = {
     visionModel: DEFAULT_MODEL,
     deepgramKey: '',
     voiceLanguage: 'en',
+    geminiKey: '',
+    voiceEngine: 'browser',
+    textProvider: 'openrouter',
+    visionProvider: 'openrouter',
+    geminiModel: '',
+    geminiVisionModel: '',
+    decideCategory: false,
+    decideReceipt: false,
+    decideVague: false,
+    liveVoice: 'Kore',
+    liveLanguage: 'auto',
+    liveThinking: 'minimal',
 };
 
 const KEY = 'pace-ai';
@@ -40,7 +69,9 @@ function read(): AiConfig {
             console.warn('Ignoring unreadable AI settings', err);
         }
     }
-    cached = { ...DEFAULTS, ...stored };
+    // Settings saved before the choice existed: a Deepgram key meant Deepgram.
+    const voiceEngine = stored.voiceEngine ?? (stored.deepgramKey?.trim() ? 'deepgram' : 'browser');
+    cached = { ...DEFAULTS, ...stored, voiceEngine };
     return cached;
 }
 
@@ -75,12 +106,29 @@ export function useAiConfig(): AiConfig {
 /** What the AI features can do on this device right now. */
 export function useAiReady() {
     const config = useAiConfig();
-    const own = config.openrouterKey.trim().length > 0;
-    const speechApi = typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
+    const hasKey = (p: TextProvider) => (p === 'google' ? config.geminiKey : config.openrouterKey).trim().length > 0;
+    const gemini = config.geminiKey.trim().length > 0;
     return {
         config,
-        /** Text understanding with the user's own OpenRouter key. */
-        own,
-        voice: config.deepgramKey.trim().length > 0 ? ('deepgram' as const) : speechApi ? ('browser' as const) : null,
+        /** Text understanding with the user's own key for the chosen provider. */
+        own: hasKey(config.textProvider),
+        /** Reading photos with the chosen photo model's key. */
+        photos: hasKey(config.visionProvider),
+        voice: voiceEngine(config),
+        gemini,
+        /** Gemini Decision switches that are on and have a key. */
+        decide: {
+            category: gemini && config.decideCategory,
+            receipt: gemini && config.decideReceipt,
+            vague: gemini && config.decideVague,
+        },
     };
+}
+
+/** The engine dictation uses, or null when none can run here. */
+export function voiceEngine(config: AiConfig): VoiceEngine | null {
+    if (config.voiceEngine === 'gemini' && config.geminiKey.trim()) return 'gemini';
+    if (config.voiceEngine === 'deepgram' && config.deepgramKey.trim()) return 'deepgram';
+    const speechApi = typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
+    return speechApi ? 'browser' : null;
 }

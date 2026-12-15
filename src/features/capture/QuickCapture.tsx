@@ -6,6 +6,7 @@ import { useVoice } from '@/shared/hooks/useVoice';
 import { imageToDataUrl } from '@/shared/lib/image';
 import { parseCaptureTextLocally } from '@/features/capture/captureParse';
 import { captureFromImage, captureFromStatement, captureFromText } from '@/features/capture/aiCapture';
+import { pickCategories, receiptLikelihood, RECEIPT_THRESHOLD } from '@/features/capture/decideCapture';
 import type { DraftTransaction } from '@/shared/types/capture';
 import { CaptureReviewSheet } from '@/features/capture/CaptureReviewSheet';
 import { Sheet } from '@/shared/ui/Sheet';
@@ -34,6 +35,8 @@ export function QuickCapture({ start, onClose }: { start: CaptureStart | null; o
     const [busy, setBusy] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [preview, setPreview] = useState<string | null>(null);
+    /** A photo Gemini Decision doubted, kept for "Read it anyway". */
+    const [doubted, setDoubted] = useState<string | null>(null);
     const [reviewDrafts, setReviewDrafts] = useState<DraftTransaction[] | null>(null);
     const abort = useRef<AbortController | null>(null);
 
@@ -42,8 +45,8 @@ export function QuickCapture({ start, onClose }: { start: CaptureStart | null; o
         for (const t of transactions.slice(0, 400)) {
             for (const w of t.description.split(/[^A-Za-z]+/)) if (w.length >= 4) counts.set(w.toLowerCase(), (counts.get(w.toLowerCase()) ?? 0) + 1);
         }
-        const words = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([w]) => w);
-        return [...new Set([...categories.map(c => c.name), ...words])].slice(0, 30);
+        const words = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 150).map(([w]) => w);
+        return [...new Set([...categories.map(c => c.name), ...words])].slice(0, 200);
     }, [transactions, categories]);
     const voice = useVoice({ keyterms, onInterrupted: heard => setText(prev => [prev.trim(), heard].filter(Boolean).join('\n')) });
     const listening = voice.state !== 'idle';
@@ -81,34 +84,76 @@ export function QuickCapture({ start, onClose }: { start: CaptureStart | null; o
         if (!trimmed || busy) return;
         const local = parseCaptureTextLocally(trimmed, { categories, transactions });
         if (local.allHighConfidence) return finish(local.drafts);
-        if (!ai.own) {
-            return finish(local.drafts, 'Pace could not read that on its own. Add an OpenRouter key in Settings for the AI to help, or type it as "lunch 250".');
-        }
-        await run('Reading…', async signal => {
+        const decide = ai.decide.category && local.categoryOnly.some(Boolean);
+        const noAi = 'Pace could not read that on its own. Add an AI key in Settings for the AI to help, or type it as "lunch 250".';
+        if (!decide && !ai.own) return finish(local.drafts, noAi);
+        await run(decide ? 'Picking the category…' : 'Reading…', async signal => {
+            let start = local.drafts;
+            let decisionProblem: string | null = null;
+            if (decide) {
+                try {
+                    const picked = await pickCategories(local.drafts, local.categoryOnly, { categories, transactions }, signal);
+                    if (signal.aborted) return;
+                    if (picked.complete) return finish(picked.drafts);
+                    start = picked.drafts;
+                } catch (err) {
+                    if (signal.aborted) throw err;
+                    decisionProblem = `Gemini Decision couldn't pick the category: ${err instanceof Error ? err.message : String(err)}`;
+                }
+            }
+            if (!ai.own) {
+                if (decisionProblem) addToast(decisionProblem, 'error');
+                return finish(start, noAi);
+            }
+            if (decisionProblem) addToast(`${decisionProblem} Reading it with the model instead.`, 'info');
+            setBusy('Reading…');
             let drafts: DraftTransaction[];
             try {
                 drafts = await captureFromText(trimmed, ctx, signal);
             } catch (err) {
-                if (signal.aborted || local.drafts.length === 0) throw err;
+                if (signal.aborted || start.length === 0) throw err;
                 addToast(`${err instanceof Error ? err.message : String(err)} Showing what Pace read on its own.`, 'info');
-                drafts = local.drafts;
+                drafts = start;
             }
             if (!signal.aborted) finish(drafts);
         });
     };
 
     const readPhoto = async (file: File) => {
-        if (!ai.own) {
-            setProblem('Reading photos needs your OpenRouter key (Settings → AI).');
+        if (!ai.photos) {
+            setProblem('Reading photos needs a key for the photo model (Settings → AI).');
             return;
         }
         await run('Reading the photo…', async signal => {
             const url = await imageToDataUrl(file);
             if (signal.aborted) return;
             setPreview(url);
+            setDoubted(null);
+            if (ai.decide.receipt) {
+                setBusy('Checking the photo…');
+                let likely: number | null = null;
+                try {
+                    likely = await receiptLikelihood(url, signal);
+                } catch (err) {
+                    if (signal.aborted) throw err;
+                    addToast(`Gemini Decision couldn't check the photo: ${err instanceof Error ? err.message : String(err)} Reading it anyway.`, 'info');
+                }
+                if (signal.aborted) return;
+                if (likely !== null && likely < RECEIPT_THRESHOLD) {
+                    setDoubted(url);
+                    setProblem("This doesn't look like a receipt, bill or payment screenshot, so it wasn't read.");
+                    return;
+                }
+                setBusy('Reading the photo…');
+            }
             finish(await captureFromImage(url, text, ctx, signal), "Couldn't find a payment in that image.");
         });
     };
+
+    const readDoubted = (url: string) => run('Reading the photo…', async signal => {
+        setDoubted(null);
+        finish(await captureFromImage(url, text, ctx, signal), "Couldn't find a payment in that image.");
+    });
 
     const readStatement = (file: File) => run('Reading the statement…', async signal => {
         const { drafts, skipped, problem: naming } = await captureFromStatement(file, ctx, {
@@ -145,6 +190,7 @@ export function QuickCapture({ start, onClose }: { start: CaptureStart | null; o
         if (start) {
             setProblem(null);
             setPreview(null);
+            setDoubted(null);
         }
     }
     const kickoff = useRef<CaptureStart | null>(null);
@@ -230,8 +276,11 @@ export function QuickCapture({ start, onClose }: { start: CaptureStart | null; o
                     </div>
 
                     {error && <p className="text-label text-danger-ink" role="alert">{error}</p>}
+                    {doubted && !busy && (
+                        <Button type="button" variant="secondary" size="sm" onClick={() => void readDoubted(doubted)}>Read it anyway</Button>
+                    )}
                     {!ai.own && !error && (
-                        <p className="text-label text-ink-faint">Photos, and anything Pace can&rsquo;t read by itself, need your OpenRouter key in Settings.</p>
+                        <p className="text-label text-ink-faint">Photos, and anything Pace can&rsquo;t read by itself, need an AI key in Settings.</p>
                     )}
                 </div>
             </Sheet>

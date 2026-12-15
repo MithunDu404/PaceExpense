@@ -206,10 +206,24 @@ The user enters an OpenRouter key and optionally a Deepgram key in Settings → 
 `localStorage` `pace-ai` (`shared/ai/aiConfig.ts`), never in a backup or a log, and the browser
 calls both services directly. Gate UI on `useAiReady()` (`own`: there is a key; `voice`).
 
-- `shared/ai/openrouter.ts` is the only client-side model call. Use `completeJson(schema, name,
-  opts)` (Zod, one repair retry, one retry when busy, typed `AiError`). Give schema fields a
+- `shared/ai/openrouter.ts` is the only client-side text model call. Use `completeJson(schema, name,
+  opts)` (Zod, one repair retry, one retry when busy, typed `AiError`); `use: 'vision'` picks the photo model. Settings
+  choose OpenRouter or Google (`textProvider`, `visionProvider`; Google through its OpenAI-compatible endpoint with
+  `geminiModel`/`geminiVisionModel` from the key's own model list). It never falls back to the other provider. Give schema fields a
   `.default()` where you can: free models leave out empty ones. The default is `openrouter/free`; any default
-  must stay free. `AiError` lives in `shared/ai/errors.ts`.
+  must stay free. `AiError` lives in `shared/ai/errors.ts`; Google's errors are read in `shared/ai/gemini.ts`.
+- Google AI Studio key (`geminiKey`, optional, cleared on sign-out like the others) adds, each off by default:
+  - Gemini dictation (`voiceEngine: 'gemini'`, `shared/hooks/geminiVoice.ts`): Transcribe Live over the Live WebSocket with
+    the key in the address (the key is already in the browser, so a one-use token adds a round trip and protects nothing).
+    Audio is 16 kHz PCM from an AudioWorklet (`shared/lib/pcm.ts`), sent only after `setupComplete`; the language is always auto
+    (Settings hides the language choice for it). Old saved settings without `voiceEngine` mean Deepgram if a Deepgram key is saved.
+  - Gemini Decision (`shared/ai/decision.ts`, three switches): the category for a typed entry when `captureParse` read
+    everything but the category (`categoryOnly`, pick used at ≥0.6, `features/capture/decideCapture.ts`); a photo pre-check
+    (below 0.3 it isn't read, with "Read it anyway"); vague names in Tidy up (`features/transactions/vagueCheck.ts`, 50 newest
+    distinct names, answers kept for the session). Every failure is shown where the feature is.
+  - Talk to Pace (`features/assistant/live.ts`, `liveTools.ts`): Gemini Live with the same lookups as Ask Pace and a
+    `propose_changes` tool whose actions become the usual cards; nothing is written before Apply. Transcripts are chat turns;
+    a tool call and the spoken answer after it stay one bubble.
 - Voice (`shared/hooks/useVoice.ts`): Deepgram over its WebSocket (its REST API blocks browsers),
   otherwise the browser's SpeechRecognition, restarted after each pause. `onInterrupted` must keep
   what was heard when listening breaks off. `vercel.json` must keep `microphone=(self)`.

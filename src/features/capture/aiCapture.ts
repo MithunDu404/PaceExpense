@@ -3,7 +3,6 @@ import { format, isValid, parseISO } from 'date-fns';
 import type { AppSettings, Category, Transaction } from '@/shared/types';
 import type { DraftTransaction, RawDraft } from '@/shared/types/capture';
 import { completeJson, type ContentPart } from '@/shared/ai/openrouter';
-import { getAiConfig } from '@/shared/ai/aiConfig';
 import { roundMoney } from '@/shared/lib/money';
 import { categoryForDescription } from '@/shared/lib/categoryGuess';
 import { suggestNames, type NameSuggestion } from '@/shared/ai/names';
@@ -115,7 +114,7 @@ export async function captureFromImage(dataUrl: string, note: string, ctx: Captu
         { type: 'image_url', image_url: { url: dataUrl } },
     ];
     const { drafts } = await completeJson(draftsSchema, 'drafts', {
-        model: getAiConfig().visionModel,
+        use: 'vision',
         messages: [
             { role: 'system', content: instructions(ctx, 'image', today) },
             { role: 'user', content },

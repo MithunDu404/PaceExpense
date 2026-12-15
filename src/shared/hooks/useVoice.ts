@@ -1,17 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getAiConfig, type VoiceLanguage } from '@/shared/ai/aiConfig';
+import { getAiConfig, voiceEngine, type VoiceLanguage } from '@/shared/ai/aiConfig';
+import { startGemini, type VoiceCallbacks as Callbacks, type VoiceSession as Session } from '@/shared/hooks/geminiVoice';
 
 export type VoiceState = 'idle' | 'starting' | 'listening' | 'stopping';
-
-interface Session {
-    stop: () => Promise<string>;
-    cancel: () => void;
-}
-
-interface Callbacks {
-    onText: (text: string) => void;
-    onError: (message: string) => void;
-}
 
 // The Web Speech API isn't in TypeScript's DOM types.
 interface SpeechResultList {
@@ -37,7 +28,7 @@ const speechCtor = (): SpeechCtor | undefined => {
 
 const BROWSER_LANG: Record<VoiceLanguage, string> = { en: 'en-IN', 'en-IN': 'en-IN', multi: 'en-IN', hi: 'hi-IN' };
 
-function micError(err: unknown): string {
+export function micError(err: unknown): string {
     if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
         return "Pace can't use the microphone. Allow it in the browser's site settings.";
     }
@@ -243,7 +234,9 @@ export function useVoice({ keyterms = [], onInterrupted }: { keyterms?: string[]
         if (run.current) return;
         const me = {};
         run.current = me;
-        const { deepgramKey, voiceLanguage } = getAiConfig();
+        const config = getAiConfig();
+        const { voiceLanguage } = config;
+        const engine = voiceEngine(config);
         let heard = '';
         setError(null);
         setText('');
@@ -263,9 +256,11 @@ export function useVoice({ keyterms = [], onInterrupted }: { keyterms?: string[]
             },
         };
         try {
-            const opened = deepgramKey.trim()
-                ? await startDeepgram(deepgramKey.trim(), voiceLanguage, options.current.keyterms, cb)
-                : startBrowser(voiceLanguage, cb);
+            const opened = engine === 'gemini'
+                ? await startGemini(config.geminiKey.trim(), options.current.keyterms, cb)
+                : engine === 'deepgram'
+                    ? await startDeepgram(config.deepgramKey.trim(), voiceLanguage, options.current.keyterms, cb)
+                    : startBrowser(voiceLanguage, cb);
             if (run.current !== me) {
                 opened.cancel();
                 return;

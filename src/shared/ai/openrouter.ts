@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AiError, type AiErrorCode } from '@/shared/ai/errors';
-import { DEFAULT_MODEL, getAiConfig } from '@/shared/ai/aiConfig';
+import { DEFAULT_MODEL, getAiConfig, type TextProvider } from '@/shared/ai/aiConfig';
+import { GEMINI_API, googleFailure, googleMessage } from '@/shared/ai/gemini';
 
 export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 
@@ -11,13 +12,16 @@ export interface ChatMessage {
 
 interface CompleteOptions {
     messages: ChatMessage[];
-    model?: string;
+    /** `vision`: the model (and provider) chosen for photos. */
+    use?: 'text' | 'vision';
     maxTokens?: number;
     json?: { name: string; schema: object };
     signal?: AbortSignal;
 }
 
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
+/** Google's OpenAI-compatible endpoint: same request and reply shape. */
+const GOOGLE_ENDPOINT = `${GEMINI_API}/openai/chat/completions`;
 
 const errorSchema = z.object({ message: z.string().optional(), code: z.union([z.number(), z.string()]).optional() });
 
@@ -60,18 +64,22 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /** One request; resolves with whatever came back, readable or not. */
-async function post(key: string, body: object, signal?: AbortSignal) {
+async function post(provider: TextProvider, key: string, body: object, signal?: AbortSignal) {
     const timeout = AbortSignal.timeout(90_000);
+    const name = provider === 'google' ? 'Google' : 'OpenRouter';
     try {
-        const response = await fetch(ENDPOINT, {
+        const response = await fetch(provider === 'google' ? GOOGLE_ENDPOINT : ENDPOINT, {
             method: 'POST',
             signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${key}`,
-                'HTTP-Referer': window.location.origin,
-                'X-Title': 'Pace',
-            },
+            // Google's CORS rules don't allow OpenRouter's extra headers.
+            headers: provider === 'google'
+                ? { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }
+                : {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${key}`,
+                    'HTTP-Referer': window.location.origin,
+                    'X-Title': 'Pace',
+                },
             body: JSON.stringify(body),
         });
         const text = await response.text();
@@ -80,17 +88,17 @@ async function post(key: string, body: object, signal?: AbortSignal) {
             json = JSON.parse(text);
         } catch (err) {
             // A proxy's HTML error page: the status says enough. A 200 must be JSON.
-            if (response.ok) throw new AiError('OpenRouter sent back something unexpected.', 'provider_error', { cause: err });
+            if (response.ok) throw new AiError(`${name} sent back something unexpected.`, 'provider_error', { cause: err });
         }
         const parsed = replySchema.safeParse(json);
-        if (response.ok && !parsed.success) throw new AiError('OpenRouter sent back something unexpected.', 'provider_error');
+        if (response.ok && !parsed.success) throw new AiError(`${name} sent back something unexpected.`, 'provider_error');
         const reply = parsed.success ? parsed.data : {};
         const choice = reply.choices?.[0];
         const error = reply.error ?? choice?.error;
         return {
             // An error can also arrive inside a 200, with its own code.
             status: response.ok && error ? Number(error.code) || 500 : response.status,
-            detail: error?.message,
+            detail: error?.message ?? googleMessage(json),
             retryAfter: Number(response.headers.get('Retry-After') ?? 2),
             content: choice?.message?.content?.trim() ?? '',
             cutOff: choice?.finish_reason === 'length',
@@ -98,44 +106,55 @@ async function post(key: string, body: object, signal?: AbortSignal) {
     } catch (err) {
         if (err instanceof AiError || signal?.aborted) throw err;
         if (err instanceof DOMException && err.name === 'TimeoutError') throw new AiError('The model took too long. Try again.', 'provider_error', { cause: err });
-        throw new AiError("Couldn't reach OpenRouter. Check your connection.", 'network', { cause: err });
+        throw new AiError(`Couldn't reach ${name}. Check your connection.`, 'network', { cause: err });
     }
 }
 
-/** One chat completion through OpenRouter with the user's own key, straight
- * from the browser (OpenRouter allows that). A busy model gets one more try.
- * Every failure but the caller's own abort is an AiError. */
-export async function complete({ messages, model, maxTokens = 4000, json, signal }: CompleteOptions): Promise<string> {
+/** Where a request goes and with what, from Settings. Never falls back to
+ * the other provider: a missing key or model is said as it is. */
+function route(use: 'text' | 'vision') {
     const config = getAiConfig();
+    const provider = use === 'vision' ? config.visionProvider : config.textProvider;
+    if (provider === 'google') {
+        const key = config.geminiKey.trim();
+        if (!key) throw new AiError('Add your Google AI Studio key in Settings to use this, or switch the model back to OpenRouter.', 'unauthenticated');
+        const model = use === 'vision' ? config.geminiVisionModel : config.geminiModel;
+        if (!model) throw new AiError(`Pick a Google model${use === 'vision' ? ' for photos' : ''} in Settings → AI.`, 'invalid_input');
+        return { provider, key, model, extra: {} };
+    }
     const key = config.openrouterKey.trim();
     if (!key) throw new AiError('Add your OpenRouter API key in Settings to use this.', 'unauthenticated');
+    const model = (use === 'vision' ? config.visionModel : config.model) || DEFAULT_MODEL;
+    return { provider, key, model, extra: { reasoning: { effort: 'low', exclude: true } } };
+}
 
-    const body = {
-        model: model || config.model || DEFAULT_MODEL,
-        messages,
-        max_tokens: maxTokens,
-        reasoning: { effort: 'low', exclude: true },
-    };
+/** One chat completion with the user's own key, straight from the browser
+ * (OpenRouter and Google both allow that), through the provider chosen in
+ * Settings. A busy model gets one more try. Every failure but the caller's
+ * own abort is an AiError. */
+export async function complete({ messages, use = 'text', maxTokens = 4000, json, signal }: CompleteOptions): Promise<string> {
+    const { provider, key, model, extra } = route(use);
+    const body = { model, messages, max_tokens: maxTokens, ...extra };
     let format: object = json ? { response_format: { type: 'json_schema', json_schema: { name: json.name, strict: false, schema: json.schema } } } : {};
     let retried = false;
     for (;;) {
-        const r = await post(key, { ...body, ...format }, signal);
+        const r = await post(provider, key, { ...body, ...format }, signal);
         if (r.status >= 200 && r.status < 300) {
             if (r.cutOff && (json || !r.content)) throw new AiError('The answer got cut off. Try a shorter request.', 'provider_error');
             if (!r.content) throw new AiError('The model sent an empty answer. Try again.', 'provider_error');
             return r.content;
         }
         // Some models refuse a JSON schema; the prompt carries it as well.
-        if ('response_format' in format && [400, 404, 422].includes(r.status)) {
+        if ('response_format' in format && [400, 404, 422].includes(r.status) && !/api key/i.test(r.detail ?? '')) {
             format = {};
             continue;
         }
-        if (!retried && [429, 502, 503].includes(r.status) && r.retryAfter <= 8 && !/per-day/i.test(r.detail ?? '')) {
+        if (!retried && [429, 502, 503].includes(r.status) && r.retryAfter <= 8 && !/per-day|quota/i.test(r.detail ?? '')) {
             retried = true;
             await pause(r.retryAfter * 1000, signal);
             continue;
         }
-        throw failure(r.status, r.detail);
+        throw provider === 'google' ? googleFailure(r.status, r.detail, `the model ${model}`) : failure(r.status, r.detail);
     }
 }
 

@@ -248,7 +248,7 @@ export function SettingsPage() {
                 </form>
             </SettingsSection>
 
-            <SettingsSection title="AI" description="Bring your own keys. Pace calls OpenRouter and Deepgram straight from this device.">
+            <SettingsSection title="AI" description="Bring your own keys. Pace calls OpenRouter, Deepgram and Google straight from this device.">
                 <AiSection />
             </SettingsSection>
 
