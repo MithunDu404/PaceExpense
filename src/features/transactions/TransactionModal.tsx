@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import { ChevronDown, Trash2 } from 'lucide-react';
+import { useMemo, useState, useEffect, useRef } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 import type { Budget, Transaction } from '@/shared/types';
 import { useApp } from '@/shared/context/AppContext';
 import { format, parseISO } from 'date-fns';
@@ -10,10 +10,11 @@ import { Sheet } from '@/shared/ui/Sheet';
 import { Field } from '@/shared/ui/Field';
 import { Input, Select, Textarea } from '@/shared/ui/Input';
 import { AmountField } from '@/shared/ui/AmountField';
-import { DateField } from '@/shared/ui/DateField';
+import { DayChoice } from '@/shared/ui/DateField';
+import { CategoryPicker } from '@/shared/ui/CategoryPicker';
+import { topCategories } from '@/features/capture/captureMemory';
 import { Button } from '@/shared/ui/Button';
 import { Segmented } from '@/shared/ui/Segmented';
-import { cn } from '@/shared/lib/cn';
 
 interface TransactionModalProps {
     isOpen: boolean;
@@ -55,6 +56,7 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
     // One id per opening, so saving again after a lost reply can't add it twice.
     const [newId, setNewId] = useState('');
     const [showOptional, setShowOptional] = useState(false);
+    const [missingCategory, setMissingCategory] = useState(false);
     const [form, setForm] = useState(makeEmptyForm);
     const amountRef = useRef<HTMLInputElement>(null);
     // The category this form chose itself from the description; a category the
@@ -71,6 +73,7 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
             setForm(transaction ? formFromTransaction(transaction) : makeEmptyForm());
             setShowOptional(!!(transaction?.notes || transaction?.tags?.length));
             setAutoCategory('');
+            setMissingCategory(false);
             setNewId(crypto.randomUUID());
         }
     }
@@ -83,7 +86,12 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
         return () => clearTimeout(timer);
     }, [isOpen, transaction]);
 
-    const filteredCategories = categories.filter(c => c.type === form.type || c.type === 'both');
+    // Most used first; worked out once per opening and type, so a pick never moves the chips.
+    const filteredCategories = useMemo(
+        () => (isOpen ? topCategories(categories, transactions, form.type, Infinity) : []),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [isOpen, categories, form.type],
+    );
 
     const coversDate = (b: Budget, day: string) => {
         const { start, end } = budgetInterval(b, settings.cycleStartDay);
@@ -117,7 +125,11 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         const amount = roundMoney(parseFloat(form.amount));
-        if (!(amount > 0) || !form.categoryId || !form.description.trim() || !form.date || saving) return;
+        if (!form.categoryId) {
+            setMissingCategory(true);
+            return;
+        }
+        if (!(amount > 0) || !form.description.trim() || !form.date || saving) return;
         const tags = form.tags.split(',').map(tag => tag.trim()).filter(Boolean);
         const t: Transaction = {
             id: transaction?.id ?? newId,
@@ -163,7 +175,7 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
                 </div>
             }
         >
-            <form id={FORM_ID} onSubmit={handleSubmit} className="px-5 py-4 space-y-4">
+            <form id={FORM_ID} onSubmit={handleSubmit} className="px-5 pt-2 pb-5 space-y-5">
                 <Segmented
                     aria-label="Entry type"
                     variant="tabs"
@@ -174,11 +186,18 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
                     fill
                 />
 
-                <Field label="Amount" htmlFor="txn-amount" required>
-                    <AmountField id="txn-amount" ref={amountRef} large value={form.amount} onChange={amount => setForm(f => ({ ...f, amount }))} required />
-                </Field>
+                <AmountField
+                    id="txn-amount"
+                    aria-label="Amount"
+                    ref={amountRef}
+                    large
+                    income={!isExpense}
+                    value={form.amount}
+                    onChange={amount => setForm(f => ({ ...f, amount }))}
+                    required
+                />
 
-                <Field label="Description" htmlFor="txn-description" required>
+                <Field label="What for" htmlFor="txn-description">
                     <Input
                         id="txn-description"
                         type="text"
@@ -193,33 +212,29 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
                             setAutoCategory(guess);
                             setForm(f => ({ ...f, description, categoryId: guess }));
                         }}
-                        placeholder="What was this for?"
+                        placeholder={isExpense ? 'Lunch, Uber, Rent' : 'Salary, Refund'}
+                        autoCapitalize="sentences"
+                        enterKeyHint="done"
                         required
                     />
                 </Field>
 
-                <Field label="Category" htmlFor="txn-category" required>
-                    <Select
+                <Field label="Category" htmlFor="txn-category" error={missingCategory && !form.categoryId ? 'Pick a category.' : undefined}>
+                    <CategoryPicker
+                        key={formKey}
+                        limit={8}
                         id="txn-category"
+                        label="Category"
+                        categories={!!form.categoryId && !categories.some(c => c.id === form.categoryId)
+                            ? [{ id: form.categoryId, name: 'Uncategorised', icon: '', color: '', type: form.type }, ...filteredCategories]
+                            : filteredCategories}
                         value={form.categoryId}
-                        onChange={e => setForm(f => ({ ...f, categoryId: e.target.value, budgetId: '' }))}
-                        required
-                    >
-                        <option value="">Select category…</option>
-                        {!!form.categoryId && !categories.some(c => c.id === form.categoryId) && <option value={form.categoryId}>Uncategorised</option>}
-                        {filteredCategories.map(cat => (
-                            <option key={cat.id} value={cat.id}>{cat.name}</option>
-                        ))}
-                    </Select>
+                        onChange={categoryId => setForm(f => ({ ...f, categoryId, budgetId: '' }))}
+                    />
                 </Field>
 
-                <Field label="Date" htmlFor="txn-date" required>
-                    <DateField
-                        id="txn-date"
-                        value={form.date}
-                        onChange={e => changeDate(e.target.value)}
-                        required
-                    />
+                <Field label="Day" htmlFor="txn-date">
+                    <DayChoice id="txn-date" value={form.date} onChange={changeDate} />
                 </Field>
 
                 {isExpense && activeBudgets.length > 0 && (
@@ -237,19 +252,21 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
                     </Field>
                 )}
 
-                <button
-                    type="button"
-                    onClick={() => setShowOptional(v => !v)}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-md text-ink-faint hover:text-ink-dim hover:bg-raised transition-colors text-label font-medium border border-line"
-                    aria-expanded={showOptional}
-                >
-                    <span>Notes and tags</span>
-                    <ChevronDown className={cn('w-4 h-4 transition-transform duration-150', showOptional && 'rotate-180')} strokeWidth={1.5} aria-hidden="true" />
-                </button>
+                {!showOptional && (
+                    <button
+                        type="button"
+                        onClick={() => setShowOptional(true)}
+                        className="inline-flex items-center gap-1.5 h-11 lg:h-9 -ml-1 px-1 text-label font-medium text-ink-dim hover:text-ink transition-colors"
+                        aria-expanded={false}
+                    >
+                        <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                        Add a note or tags
+                    </button>
+                )}
 
                 {showOptional && (
                     <div className="space-y-3">
-                        <Field label="Notes" htmlFor="txn-notes">
+                        <Field label="Note" htmlFor="txn-notes" optional>
                             <Textarea
                                 id="txn-notes"
                                 value={form.notes}
@@ -258,7 +275,7 @@ export function TransactionModal({ isOpen, onClose, transaction }: TransactionMo
                                 rows={2}
                             />
                         </Field>
-                        <Field label="Tags" htmlFor="txn-tags" hint="Separate with commas. Search finds them.">
+                        <Field label="Tags" htmlFor="txn-tags" optional hint="Separate with commas. Search finds them.">
                             <Input
                                 id="txn-tags"
                                 type="text"

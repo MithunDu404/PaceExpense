@@ -115,11 +115,10 @@ export function BackupSection() {
 
             {!FEATURES.cloudSync && persisted === false && (
                 <p className="mt-3 text-label text-ink-faint">
-                    The browser may clear Pace's data when space runs low.{' '}
+                    The browser may clear it when space runs low.{' '}
                     <button type="button" onClick={() => void backup.askPersist()} className="text-ink underline underline-offset-4 decoration-line-strong hover:decoration-ink">
-                        Ask it to keep it
+                        Ask it to keep Pace
                     </button>
-                    {' '}(installing Pace as an app also does this).
                 </p>
             )}
 
@@ -136,8 +135,8 @@ export function BackupSection() {
                 {autoFile?.state === 'on'
                     ? `Writes ${autoFile.name} now.`
                     : share
-                        ? 'Opens the share sheet: save it to Drive, Files, or send it to yourself.'
-                        : 'Downloads one file with everything in it.'}
+                        ? 'Save it to Drive or Files, or send it to yourself.'
+                        : 'One file with everything in it.'}
             </p>
 
             {backup.canAutoFile && (
@@ -149,7 +148,7 @@ export function BackupSection() {
                                 ? <>Rewrites <span className="text-ink-dim">{autoFile.name}</span> a moment after every change.</>
                                 : autoFile
                                     ? <>Paused: the browser needs your OK to keep writing <span className="text-ink-dim">{autoFile.name}</span>.</>
-                                    : 'Name a new file once, ideally inside a Google Drive or OneDrive folder, and Pace keeps it current. To load an existing backup, use Restore from a file instead.'}
+                                    : 'Pick a file once, ideally in a Drive folder, and Pace keeps it current.'}
                         </p>
                     </div>
                     <div className="flex gap-2 shrink-0">
@@ -170,7 +169,7 @@ export function BackupSection() {
             <div className="mt-5 pt-4 border-t border-line">
                 <p className="text-body text-ink font-medium">On this device</p>
                 <p className="text-label text-ink-faint mt-0.5">
-                    A copy a day, and one before every restore, import or clear: the last 10, to undo mistakes. Clearing the browser removes them too.
+                    A copy a day and before every restore or clear, the last 10.
                 </p>
                 {backup.snapshots.length === 0 ? (
                     <p className="mt-3 text-label text-ink-faint">None yet. The first one is taken once there are entries.</p>

@@ -100,7 +100,7 @@ export function CategoriesPage() {
             <div className="flex items-start gap-3">
                 <div className="mr-auto">
                     <h1 className="text-title-lg font-semibold text-ink">Categories</h1>
-                    <p className="text-ink-faint text-label mt-0.5">{categories.length} {categories.length === 1 ? 'category' : 'categories'} · tap one to edit</p>
+                    <p className="text-ink-faint text-label mt-0.5">{categories.length} {categories.length === 1 ? 'category' : 'categories'}</p>
                 </div>
                 <Button variant="secondary" className="px-3" aria-label="New category" onClick={() => { setEditingCat(null); setForm(emptyForm()); setShowForm(true); }}>
                     <Plus className="w-4 h-4" /> <span className="hidden sm:inline">New category</span>

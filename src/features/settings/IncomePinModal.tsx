@@ -5,7 +5,7 @@ import { useAuth } from '@/shared/context/AuthContext';
 import { FEATURES } from '@/shared/lib/mode';
 import { Sheet } from '@/shared/ui/Sheet';
 import { Field } from '@/shared/ui/Field';
-import { Input } from '@/shared/ui/Input';
+import { Input, PasswordInput } from '@/shared/ui/Input';
 import { Button } from '@/shared/ui/Button';
 
 interface IncomePinModalProps {
@@ -88,7 +88,7 @@ export function IncomePinModal({ isOpen, onClose }: IncomePinModalProps) {
 
                 {forgot ? (
                     <Field key="password" label="Account password" htmlFor="account-password" error={error || undefined}>
-                        <Input id="account-password" type="password" value={pin} onChange={event => setPin(event.target.value)} autoFocus autoComplete="current-password" />
+                        <PasswordInput id="account-password" value={pin} onChange={event => setPin(event.target.value)} autoFocus autoComplete="current-password" />
                     </Field>
                 ) : (
                     <Field key="pin" label="4-digit PIN" htmlFor="income-pin" error={error || undefined}>

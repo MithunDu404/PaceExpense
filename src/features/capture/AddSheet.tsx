@@ -9,6 +9,7 @@ import { roundMoney, subtractMoney, sumMoney } from '@/shared/lib/money';
 import { resolveTransactionBudget } from '@/shared/lib/budgets';
 import { niceAmount } from '@/shared/lib/patterns';
 import { cn } from '@/shared/lib/cn';
+import { tap } from '@/shared/lib/haptics';
 import { Sheet } from '@/shared/ui/Sheet';
 import { useAiReady } from '@/shared/ai/aiConfig';
 import type { CaptureStart } from '@/features/capture/QuickCapture';
@@ -160,7 +161,9 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
             date,
         });
         setSaving(false);
-        if (ok) onClose();
+        if (!ok) return;
+        tap(12);
+        onClose();
     };
 
     // Typing on a physical keyboard goes to the amount wherever focus sits in
@@ -342,9 +345,12 @@ export function AddSheet({ isOpen, onClose, onCapture }: AddSheetProps) {
                         <button
                             key={k}
                             type="button"
-                            onClick={() => setAmount(a => pressKey(a, k))}
+                            onClick={() => {
+                                tap();
+                                setAmount(a => pressKey(a, k));
+                            }}
                             aria-label={k === 'back' ? 'Delete last digit' : k === '.' ? 'Decimal point' : k}
-                            className="h-11 short:h-10 tiny:h-9 rounded-md bg-surface border border-line text-title num text-ink flex items-center justify-center active:bg-well transition-colors duration-100"
+                            className="h-11 short:h-10 tiny:h-9 rounded-md bg-ink/[0.06] text-title num text-ink flex items-center justify-center hover:bg-ink/10 active:bg-ink/[0.16] transition-colors duration-75 select-none [-webkit-tap-highlight-color:transparent]"
                         >
                             {k === 'back' ? <Delete className="w-5 h-5" strokeWidth={1.5} /> : k}
                         </button>

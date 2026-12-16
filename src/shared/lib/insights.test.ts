@@ -70,10 +70,18 @@ describe('notes', () => {
             '2026-12', today, 1,
         );
         expect(list).toEqual([
-            { kind: 'category-up', categoryId: 'food', delta: 1000, pct: 100 },
-            { kind: 'budget-projection', budgetName: 'Food', over: 2200, already: false },
             { kind: 'budget-projection', budgetName: 'Fun', over: 500, already: true },
+            { kind: 'budget-projection', budgetName: 'Food', over: 2200, already: false },
+            { kind: 'category-up', categoryId: 'food', delta: 1000, pct: 100 },
         ]);
+    });
+    it('puts a budget already over before one heading over, the biggest first', () => {
+        const list = notes(
+            [tx('2026-12-02', 1000, 'fun'), tx('2026-12-03', 3000, 'home'), tx('2026-12-04', 500), tx('2026-12-08', 500)],
+            [budget('Food', 2000, ['food']), budget('Fun', 900, ['fun']), budget('Home', 2000, ['home'])],
+            '2026-12', today, 1,
+        ).filter(n => n.kind === 'budget-projection').map(n => n.budgetName);
+        expect(list).toEqual(['Home', 'Fun', 'Food']);
     });
     it('counts a big bill once instead of projecting it over the month', () => {
         const list = notes([tx('2026-12-01', 3000), tx('2026-12-04', 200)], [budget('Food', 4000, ['food'])], '2026-12', today, 1);

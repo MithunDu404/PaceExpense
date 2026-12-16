@@ -268,14 +268,14 @@ export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureRe
                                 />
 
                                 <div className="grid grid-cols-2 gap-2.5">
-                                    <Field label="Amount" htmlFor={`amount-${draft.key}`} required>
+                                    <Field label="Amount" htmlFor={`amount-${draft.key}`}>
                                         <AmountField
                                             id={`amount-${draft.key}`}
                                             value={draft.amountText}
                                             onChange={(amountText) => updateDraft(draft.key, { amountText, amount: parseFloat(amountText) || 0 })}
                                         />
                                     </Field>
-                                    <Field label="Date" htmlFor={`date-${draft.key}`} required>
+                                    <Field label="Date" htmlFor={`date-${draft.key}`}>
                                         <DateField
                                             id={`date-${draft.key}`}
                                             value={draft.date}
@@ -284,7 +284,7 @@ export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureRe
                                     </Field>
                                 </div>
 
-                                <Field label="Description" htmlFor={`desc-${draft.key}`} required>
+                                <Field label="Description" htmlFor={`desc-${draft.key}`}>
                                     <Input
                                         id={`desc-${draft.key}`}
                                         type="text"
@@ -293,7 +293,7 @@ export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureRe
                                     />
                                 </Field>
 
-                                <Field label="Category" htmlFor={`cat-${draft.key}`} required>
+                                <Field label="Category" htmlFor={`cat-${draft.key}`}>
                                     <Select
                                         id={`cat-${draft.key}`}
                                         value={draft.categoryId ?? ''}

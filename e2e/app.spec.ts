@@ -37,8 +37,8 @@ test('adding an expense shows it in the list and the exact total', async ({ page
   for (const [description, amount] of [['Coffee beans', '0.10'], ['Coffee filter', '0.20']]) {
     await page.getByRole('button', { name: 'Add entry' }).click();
     await page.getByLabel(/^Amount/).fill(amount);
-    await page.getByLabel('Description').fill(description);
-    await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
+    await page.getByLabel('What for').fill(description);
+    await page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
     await page.getByRole('button', { name: 'Add expense' }).click();
     await expect(page.getByRole('table', { name: 'Transactions' }).getByText(description)).toBeVisible();
   }
@@ -52,8 +52,8 @@ test('data survives a reload (IndexedDB persistence)', async ({ page }) => {
   await page.goto('/transactions');
   await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill('42');
-  await page.getByLabel('Description').fill('Persisted lunch');
-  await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
+  await page.getByLabel('What for').fill('Persisted lunch');
+  await page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
   await page.getByRole('button', { name: 'Add expense' }).click();
   await expect(page.getByRole('table', { name: 'Transactions' }).getByText('Persisted lunch')).toBeVisible();
 
@@ -65,22 +65,22 @@ test('the entry form loads the row being edited and resets for a new one', async
   await page.goto('/transactions');
   await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill('12.5');
-  await page.getByLabel('Description').fill('Edit me');
-  await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
+  await page.getByLabel('What for').fill('Edit me');
+  await page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
   await page.getByRole('button', { name: 'Add expense' }).click();
   const table = page.getByRole('table', { name: 'Transactions' });
   await expect(table.getByText('Edit me')).toBeVisible();
 
   await page.getByRole('button', { name: 'Edit Edit me' }).click();
   await expect(page.getByLabel(/^Amount/)).toHaveValue('12.5');
-  await expect(page.getByLabel('Description')).toHaveValue('Edit me');
-  await page.getByLabel('Description').fill('Edited');
+  await expect(page.getByLabel('What for')).toHaveValue('Edit me');
+  await page.getByLabel('What for').fill('Edited');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(table.getByText('Edited', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Add entry' }).click();
   await expect(page.getByLabel(/^Amount/)).toHaveValue('');
-  await expect(page.getByLabel('Description')).toHaveValue('');
+  await expect(page.getByLabel('What for')).toHaveValue('');
 });
 
 test('the add sheet logs an amount-first entry and undo removes it', async ({ page }) => {
@@ -101,8 +101,8 @@ test('deleting an entry can be undone', async ({ page }) => {
   await page.goto('/transactions');
   await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill('9');
-  await page.getByLabel('Description').fill('Undo me');
-  await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
+  await page.getByLabel('What for').fill('Undo me');
+  await page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
   await page.getByRole('button', { name: 'Add expense' }).click();
   const table = page.getByRole('table', { name: 'Transactions' });
   await expect(table.getByText('Undo me')).toBeVisible();
@@ -125,8 +125,8 @@ test('a category in Insights opens Spend filtered to it', async ({ page }) => {
   await page.goto('/transactions');
   await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill('75');
-  await page.getByLabel('Description').fill('Insight lunch');
-  await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
+  await page.getByLabel('What for').fill('Insight lunch');
+  await page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
   await page.getByRole('button', { name: 'Add expense' }).click();
   await page.getByRole('complementary', { name: 'Primary' }).getByRole('button', { name: 'Insights' }).click();
   await page.getByRole('region', { name: 'Where it went' }).getByRole('button', { name: /Food & Dining/ }).click();
@@ -141,8 +141,8 @@ test('Spend sorts by amount and a chip puts it back', async ({ page }) => {
   for (const [amount, description] of [['5', 'Small one'], ['500', 'Big one']]) {
     await page.getByRole('button', { name: 'Add entry' }).click();
     await page.getByLabel(/^Amount/).fill(amount);
-    await page.getByLabel('Description').fill(description);
-    await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
+    await page.getByLabel('What for').fill(description);
+    await page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
     await page.getByRole('button', { name: 'Add expense' }).click();
   }
   await page.getByRole('button', { name: 'Filters' }).click();
@@ -187,8 +187,8 @@ test('a recent entry on Home opens its editor', async ({ page }) => {
   await page.goto('/transactions');
   await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill('42');
-  await page.getByLabel('Description').fill('Home edit check');
-  await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
+  await page.getByLabel('What for').fill('Home edit check');
+  await page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
   await page.getByRole('button', { name: 'Add expense' }).click();
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Getting started' })).toHaveCount(0);
@@ -203,8 +203,8 @@ async function addEntry(page: import('@playwright/test').Page, amount: string, d
   await page.goto('/transactions');
   await page.getByRole('button', { name: 'Add entry' }).click();
   await page.getByLabel(/^Amount/).fill(amount);
-  await page.getByLabel('Description').fill(description);
-  await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
+  await page.getByLabel('What for').fill(description);
+  await page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
   await page.getByRole('button', { name: 'Add expense' }).click();
   await expect(page.getByRole('table', { name: 'Transactions' }).getByText(description)).toBeVisible();
 }

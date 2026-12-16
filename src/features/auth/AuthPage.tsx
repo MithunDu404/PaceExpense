@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '@/shared/context/AuthContext';
 import { Button } from '@/shared/ui/Button';
 import { Field } from '@/shared/ui/Field';
-import { Input } from '@/shared/ui/Input';
+import { Input, PasswordInput } from '@/shared/ui/Input';
 import { Segmented } from '@/shared/ui/Segmented';
 
 type Mode = 'login' | 'signup' | 'reset' | 'new-password' | 'confirm';
@@ -25,7 +24,6 @@ export function AuthPage() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [code, setCode] = useState('');
-    const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
@@ -125,26 +123,14 @@ export function AuthPage() {
                     )}
                     {mode !== 'reset' && mode !== 'confirm' && (
                         <Field label={mode === 'new-password' ? 'New password' : 'Password'} htmlFor="auth-password" hint={mode !== 'login' ? `At least ${MIN_PASSWORD} characters.` : undefined}>
-                            <div className="relative">
-                                <Input
-                                    id="auth-password"
-                                    type={showPassword ? 'text' : 'password'}
-                                    value={password}
-                                    onChange={e => setPassword(e.target.value)}
-                                    required
-                                    minLength={mode === 'login' ? undefined : MIN_PASSWORD}
-                                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                                    className="pr-11"
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPassword(p => !p)}
-                                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                                    className="absolute right-0 top-0 h-10 w-10 inline-flex items-center justify-center rounded-md text-ink-faint hover:text-ink transition-colors"
-                                >
-                                    {showPassword ? <EyeOff className="w-4 h-4" strokeWidth={1.5} /> : <Eye className="w-4 h-4" strokeWidth={1.5} />}
-                                </button>
-                            </div>
+                            <PasswordInput
+                                id="auth-password"
+                                value={password}
+                                onChange={e => setPassword(e.target.value)}
+                                required
+                                minLength={mode === 'login' ? undefined : MIN_PASSWORD}
+                                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                            />
                         </Field>
                     )}
                     <Button type="submit" variant="primary" loading={loading} className="w-full">

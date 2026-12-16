@@ -37,15 +37,6 @@ function SectionHead({ title, action, onAction }: { title: string; action: strin
     );
 }
 
-function Readout({ label, children, tone }: { label: string; children: ReactNode; tone?: 'income' }) {
-    return (
-        <div className="flex-1 py-3.5 px-3 border-l border-line">
-            <span className="unit-label block text-ink-faint mb-1.5">{label}</span>
-            <span className={cn('block text-body font-medium', tone === 'income' ? 'text-income-ink' : 'text-ink')}>{children}</span>
-        </div>
-    );
-}
-
 /** One quiet line that leads somewhere: a wrap, a week, a budget heading over. */
 function Nudge({ onClick, attention, children }: { onClick: () => void; attention?: boolean; children: ReactNode }) {
     return (
@@ -159,10 +150,13 @@ function Hero({ model, onPlan }: { model: PaceModel; onPlan: () => void }) {
                         <Money amount={Math.floor(model.perDay ?? 0)} trimZero className="text-ink font-semibold" /> a day for {days}
                     </span>
                 )}
-                <span className={cn('inline-flex items-center gap-1.5', gap > 0 ? 'text-accent-ink' : 'text-income-ink')}>
-                    <span className="h-1.5 w-1.5 rounded-[1px] bg-current" aria-hidden="true" />
-                    {gap === 0 ? 'On pace' : <><Money amount={Math.abs(gap)} trimZero /> {gap > 0 ? 'over pace' : 'under pace'}</>}
-                </span>
+                {/* Once the whole plan is spent, pace has nothing more to say. */}
+                {!over && (
+                    <span className={cn('inline-flex items-center gap-1.5', gap > 0 ? 'text-accent-ink' : 'text-income-ink')}>
+                        <span className="h-1.5 w-1.5 rounded-[1px] bg-current" aria-hidden="true" />
+                        {gap === 0 ? 'On pace' : <><Money amount={Math.abs(gap)} trimZero /> {gap > 0 ? 'over pace' : 'under pace'}</>}
+                    </span>
+                )}
             </p>
         </>
     );
@@ -256,21 +250,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: string) => vo
                     {nudges.length > 0 && <div className="mt-6 border-t border-line">{nudges.slice(0, 2)}</div>}
                     {model.target !== null && <PaceDial model={model} />}
 
-                    {!firstRun && (
-                    <div className="mt-8 overflow-hidden border-y border-line">
-                    {/* Shifted left so the rule before the first figure is cut off. */}
-                    <div className="flex -ml-[13px]">
-                        <Readout label="In" tone="income"><Money amount={Math.round(model.income)} masked={isIncomeLocked} /></Readout>
-                        <Readout label="Out"><Money amount={Math.round(model.spent)} /></Readout>
-                        <Readout label="Kept">
-                            {isIncomeLocked ? <Money amount={0} masked /> : <span className="num">{model.savingsRate === null ? '—' : formatPercent(model.savingsRate)}</span>}
-                        </Readout>
-                    </div>
-                    </div>
-                    )}
                     {model.target !== null && model.outsideBudgets > 0 && (
-                        <p className="mt-3 text-label text-ink-faint">
-                            Plus <Money amount={model.outsideBudgets} /> outside your budgets, not counted in pace.
+                        <p className="mt-6 text-label text-ink-faint">
+                            <Money amount={model.spent} trimZero className="text-ink-dim" /> spent in all,{' '}
+                            <Money amount={model.outsideBudgets} trimZero /> of it outside your budgets and not counted in pace.
                         </p>
                     )}
                 </section>

@@ -325,7 +325,7 @@ The old `primary-*` / `surface-*` / `finance-*` ramps and `glass-panel` are gone
 component is on the semantic tokens. Don't reintroduce raw palette colours.
 
 **Primitives:** build from `src/shared/ui/` (import each from its own file, e.g. `@/shared/ui/Card`) — `Card`, `Button`,
-`Money`, `Stat`, `Progress`, `Field`, `Input`/`Textarea`/`Select`, `AmountField`, `DateField`,
+`Money`, `Stat`, `Progress`, `Field` (marks `optional` fields; needed ones carry no asterisk), `Input`/`Textarea`/`Select`/`PasswordInput` (44px tall below `lg`), `AmountField` (`large`: the boxless hero figure of a form), `DateField` (`DayChoice`: Today / Yesterday / another day), `CategoryPicker` (categories as one tap each, most used first), `choiceClass` (`ui/choice.ts`, the look of every tappable option in a form),
 `Chip`, `CategoryMark`, `Sheet`, `Segmented`, `MonthStepper`, `PaceMeter` (spans only, so it
 can sit inside a row button; Home's envelopes and Plan share it), `EmptyState`, `Skeleton`.
 `Segmented` is the only toggle, and neither look draws a box or track. `variant="pills"`

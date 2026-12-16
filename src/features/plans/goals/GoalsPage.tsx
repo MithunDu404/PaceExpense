@@ -3,7 +3,7 @@ import { Plus, Trash2, Trophy, ChevronRight } from 'lucide-react';
 import { useApp } from '@/shared/context/AppContext';
 import type { Goal } from '@/shared/types';
 import { useFormatCurrency } from '@/shared/hooks/useData';
-import { parseISO, format } from 'date-fns';
+import { addMonths, parseISO, format } from 'date-fns';
 import { Stat } from '@/shared/ui/Stat';
 import { Button } from '@/shared/ui/Button';
 import { Field } from '@/shared/ui/Field';
@@ -14,8 +14,9 @@ import { Segmented } from '@/shared/ui/Segmented';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Sheet } from '@/shared/ui/Sheet';
 import { Money } from '@/shared/ui/Money';
-import { addMoney, roundMoney, sumMoney } from '@/shared/lib/money';
+import { addMoney, roundMoney, subtractMoney, sumMoney } from '@/shared/lib/money';
 import { cn } from '@/shared/lib/cn';
+import { choiceClass } from '@/shared/ui/choice';
 import { PaceMeter } from '@/shared/ui/PaceMeter';
 import { useToday } from '@/shared/hooks/useToday';
 import { goalPace, type GoalPace } from '@/features/plans/goals/goalPace';
@@ -23,6 +24,8 @@ import { goalPace, type GoalPace } from '@/features/plans/goals/goalPace';
 function makeEmptyForm() {
     return { name: '', targetAmount: '', saved: '', deadline: '', categoryId: '' };
 }
+
+const DEADLINES = [3, 6, 12] as const;
 
 const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 
@@ -134,6 +137,13 @@ export function GoalsPage() {
     };
 
     const isSaveDisabled = !form.name.trim() || !(parseFloat(form.targetAmount) > 0) || !form.deadline;
+    const formPace = form.deadline && parseFloat(form.targetAmount) > 0
+        ? goalPace({
+            id: '', name: '', categoryId: undefined, status: 'active', deadline: form.deadline, createdAt: format(today, 'yyyy-MM-dd'), updatedAt: '',
+            targetAmount: roundMoney(parseFloat(form.targetAmount)), currentAmount: roundMoney(parseFloat(form.saved) || 0),
+        }, today)
+        : null;
+    const deadlineHint = formPace && formPace.perMonth > 0 && formPace.daysLeft > 0 ? `About ${fmt(formPace.perMonth)} a month gets you there.` : undefined;
 
     return (
         <div className="space-y-6">
@@ -256,6 +266,15 @@ export function GoalsPage() {
                                 : undefined}
                         >
                             <AmountField id="contribute-amount" value={contributeAmount} onChange={setContributeAmount} />
+                            {subtractMoney(contributeGoal.targetAmount, contributeGoal.currentAmount) > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setContributeAmount(String(subtractMoney(contributeGoal.targetAmount, contributeGoal.currentAmount)))}
+                                    className={cn(choiceClass(false), 'mt-2')}
+                                >
+                                    All that's left · {fmt(subtractMoney(contributeGoal.targetAmount, contributeGoal.currentAmount))}
+                                </button>
+                            )}
                         </Field>
                     </form>
                 )}
@@ -279,21 +298,31 @@ export function GoalsPage() {
                 }
             >
                 <form id="goal-form" onSubmit={handleSave} className="px-5 pt-4 pb-5 space-y-5">
-                    <Field label="Name" htmlFor="goal-name" required>
+                    <Field label="Name" htmlFor="goal-name">
                         <Input id="goal-name" type="text" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Emergency fund, New laptop" />
                     </Field>
                     <div className="grid grid-cols-2 gap-3">
-                        <Field label="Target" htmlFor="goal-amount" required>
+                        <Field label="Target" htmlFor="goal-amount">
                             <AmountField id="goal-amount" value={form.targetAmount} onChange={targetAmount => setForm(f => ({ ...f, targetAmount }))} />
                         </Field>
-                        <Field label="Saved so far" htmlFor="goal-saved">
+                        <Field label="Saved so far" htmlFor="goal-saved" optional>
                             <AmountField id="goal-saved" value={form.saved} onChange={saved => setForm(f => ({ ...f, saved }))} />
                         </Field>
                     </div>
-                    <Field label="By" htmlFor="goal-deadline" required>
+                    <Field label="By" htmlFor="goal-deadline" hint={deadlineHint}>
+                        <div className="flex flex-wrap gap-2 mb-2" role="group" aria-label="Deadline in">
+                            {DEADLINES.map(m => {
+                                const day = format(addMonths(today, m), 'yyyy-MM-dd');
+                                return (
+                                    <button key={m} type="button" aria-pressed={form.deadline === day} onClick={() => setForm(f => ({ ...f, deadline: day }))} className={choiceClass(form.deadline === day)}>
+                                        {m === 12 ? 'In a year' : `In ${m} months`}
+                                    </button>
+                                );
+                            })}
+                        </div>
                         <DateField id="goal-deadline" value={form.deadline} min={editingGoal ? undefined : format(today, 'yyyy-MM-dd')} onChange={e => setForm(f => ({ ...f, deadline: e.target.value }))} />
                     </Field>
-                    <Field label="Category" htmlFor="goal-category" hint="Optional, for your own reference.">
+                    <Field label="Category" htmlFor="goal-category" optional hint="For your own reference.">
                         <Select id="goal-category" value={form.categoryId} onChange={e => setForm(f => ({ ...f, categoryId: e.target.value }))}>
                             <option value="">None</option>
                             {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}

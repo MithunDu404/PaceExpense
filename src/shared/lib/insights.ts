@@ -152,7 +152,7 @@ export type Note =
 /** An entry this big a part of its budget isn't expected again this month. */
 const ONE_OFF_SHARE = 0.3;
 
-/** At most three notes, each only when it clears a threshold worth a person's attention. */
+/** At most three notes, each only when it clears a threshold worth a person's attention; budgets first. */
 export function notes(transactions: Transaction[], budgets: Budget[], month: string, today: Date, startDay: number): Note[] {
     const out: Note[] = [];
     const cut = cutoffDay(month, today, startDay);
@@ -169,20 +169,24 @@ export function notes(transactions: Transaction[], budgets: Budget[], month: str
         const daysInMonth = periodLength(month, startDay);
         const monthBudgets = budgets.filter(b => b.timelineType === 'monthly' && b.month === month);
         const soFar = monthBudgets.length ? spendIn(transactions, month, startDay, cut) : [];
+        const budgetNotes: Note[] = [];
         for (const b of monthBudgets) {
             const amounts = soFar.filter(t => resolveTransactionBudget(t, monthBudgets, startDay) === b.id).map(t => t.amount);
             const spent = sumMoney(amounts);
             if (spent > b.amount) {
-                out.push({ kind: 'budget-projection', budgetName: b.name, over: subtractMoney(spent, b.amount), already: true });
+                budgetNotes.push({ kind: 'budget-projection', budgetName: b.name, over: subtractMoney(spent, b.amount), already: true });
             } else if (cut >= 5) {
                 // Rent or a yearly premium happens once; only everyday spending repeats.
                 const once = sumMoney(amounts.filter(a => a >= b.amount * ONE_OFF_SHARE));
                 const projected = once + (subtractMoney(spent, once) / cut) * daysInMonth;
                 if (projected > b.amount * 1.05) {
-                    out.push({ kind: 'budget-projection', budgetName: b.name, over: Math.round((projected - b.amount) / 100) * 100, already: false });
+                    budgetNotes.push({ kind: 'budget-projection', budgetName: b.name, over: Math.round((projected - b.amount) / 100) * 100, already: false });
                 }
             }
         }
+        // A budget already over matters more than one heading there; the biggest gap first.
+        const rank = (n: Note) => (n.kind === 'budget-projection' ? (n.already ? 1e12 : 0) + n.over : 0);
+        out.unshift(...budgetNotes.sort((x, y) => rank(y) - rank(x)));
     }
 
     const monthSpend = spendIn(transactions, month, startDay, null);

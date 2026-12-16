@@ -21,8 +21,8 @@ async function addEntry(page: Page, amount: string, description: string) {
   await page.getByRole('button', { name: 'Add entry' }).click();
   const form = page.getByRole('dialog', { name: 'New entry' });
   await form.getByLabel(/^Amount/).fill(amount);
-  await form.getByLabel(/^Description/).fill(description);
-  await form.getByLabel(/^Category/).selectOption({ label: 'Food & Dining' });
+  await form.getByLabel(/^What for/).fill(description);
+  await form.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
   await form.getByRole('button', { name: 'Add expense' }).click();
   await expect(page.getByRole('table', { name: 'Transactions' }).getByText(description)).toBeVisible();
 }
@@ -158,8 +158,8 @@ test('an entry needs an amount above zero', async ({ page }) => {
   await page.getByRole('button', { name: 'Add entry' }).click();
   const form = page.getByRole('dialog', { name: 'New entry' });
   await form.getByLabel(/^Amount/).fill('0');
-  await form.getByLabel(/^Description/).fill('Nothing');
-  await form.getByLabel(/^Category/).selectOption({ label: 'Food & Dining' });
+  await form.getByLabel(/^What for/).fill('Nothing');
+  await form.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
   await form.getByRole('button', { name: 'Add expense' }).click();
   await expect(form).toBeVisible();
   await expect(page.getByText('Nothing logged yet')).toBeVisible();

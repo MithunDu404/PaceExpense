@@ -21,6 +21,7 @@ import { dayOfPeriod, periodEnd, periodLabel, periodLength, periodOf, periodStar
 import { useCarryOver } from '@/shared/hooks/useCarryOver';
 import { useToday } from '@/shared/hooks/useToday';
 import { cn } from '@/shared/lib/cn';
+import { choiceClass } from '@/shared/ui/choice';
 import { PaceMeter } from '@/shared/ui/PaceMeter';
 import { CategoryGlyph } from '@/shared/ui/CategoryIcon';
 import { CategoryMark } from '@/shared/ui/CategoryMark';
@@ -328,11 +329,11 @@ export function BudgetsPage() {
                 }
             >
                 <form id="budget-form" onSubmit={handleSave} className="px-5 pt-4 pb-5 space-y-5">
-                    <Field label="Name" htmlFor="budget-name" required>
+                    <Field label="Name" htmlFor="budget-name">
                         <Input id="budget-name" type="text" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Food, Getting around, Trip to Goa" />
                     </Field>
 
-                    <Field label="Limit" htmlFor="budget-amount" required>
+                    <Field label="Limit" htmlFor="budget-amount">
                         <AmountField id="budget-amount" value={form.amount} onChange={amount => setForm(f => ({ ...f, amount }))} />
                         {suggestion && Number(form.amount) !== suggestion.typical && (
                             <p className="mt-2 text-label text-ink-faint">
@@ -402,10 +403,7 @@ export function BudgetsPage() {
                                         type="button"
                                         aria-pressed={selected}
                                         onClick={() => toggleCategory(cat.id)}
-                                        className={cn(
-                                            'inline-flex items-center gap-2 h-9 pl-2.5 pr-3 rounded-md border text-label transition-colors',
-                                            selected ? 'border-ink ring-1 ring-inset ring-ink text-ink font-medium' : 'border-line text-ink-dim hover:text-ink hover:border-line-strong',
-                                        )}
+                                        className={choiceClass(selected)}
                                     >
                                         {selected
                                             ? <Check className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />

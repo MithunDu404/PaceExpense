@@ -23,12 +23,12 @@ import { BackupSection } from '@/features/settings/BackupSection';
 import { AiSection } from '@/features/settings/AiSection';
 import { AgentSection } from '@/features/settings/AgentSection';
 
-function SettingsSection({ title, description, tone, children }: { title: string; description: string; tone?: 'danger'; children: React.ReactNode }) {
+function SettingsSection({ title, description, tone, children }: { title: string; description?: string; tone?: 'danger'; children: React.ReactNode }) {
     return (
         <section aria-label={title} className="grid gap-4 py-6 border-t border-line lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-10">
             <div>
                 <h2 className={tone === 'danger' ? 'text-body font-semibold text-danger-ink' : 'text-body font-semibold text-ink'}>{title}</h2>
-                <p className="text-label text-ink-faint mt-1 max-w-sm">{description}</p>
+                {description && <p className="text-label text-ink-faint mt-1 max-w-sm">{description}</p>}
             </div>
             <div className="min-w-0">{children}</div>
         </section>
@@ -55,6 +55,11 @@ export function SettingsPage() {
     const [working, setWorking] = useState(false);
     const [pinForm, setPinForm] = useState({ currentPin: '', newPin: '', confirmPin: '' });
     const [pinWorking, setPinWorking] = useState(false);
+    const [pinOpen, setPinOpen] = useState<null | 'set' | 'change' | 'off'>(null);
+    const closePin = () => {
+        setPinOpen(null);
+        setPinForm({ currentPin: '', newPin: '', confirmPin: '' });
+    };
     const [confirmDialog, setConfirmDialog] = useState<null | 'clear' | 'reset'>(null);
 
     const currency = draft.currency ?? settings.currency;
@@ -79,8 +84,7 @@ export function SettingsPage() {
         const pinHash = await hashPin(pinForm.newPin);
         const ok = await updateSettings({ ...settings, incomePinEnabled: true, incomePinHash: pinHash }, 'Income PIN is on');
         setPinWorking(false);
-        if (!ok) return;
-        setPinForm({ currentPin: '', newPin: '', confirmPin: '' });
+        if (ok) closePin();
     };
 
     const handleChangePin = async () => {
@@ -97,8 +101,7 @@ export function SettingsPage() {
         const newHash = await hashPin(pinForm.newPin);
         const ok = await updateSettings({ ...settings, incomePinEnabled: true, incomePinHash: newHash }, 'PIN changed');
         setPinWorking(false);
-        if (!ok) return;
-        setPinForm({ currentPin: '', newPin: '', confirmPin: '' });
+        if (ok) closePin();
     };
 
     const handleDisablePin = async () => {
@@ -115,8 +118,7 @@ export function SettingsPage() {
         setPinWorking(true);
         const ok = await updateSettings({ ...settings, incomePinEnabled: false, incomePinHash: null }, 'Income PIN is off');
         setPinWorking(false);
-        if (!ok) return;
-        setPinForm({ currentPin: '', newPin: '', confirmPin: '' });
+        if (ok) closePin();
     };
 
     /** Empties the app in one step, all or nothing, after keeping a copy. */
@@ -191,18 +193,18 @@ export function SettingsPage() {
                 </SettingsSection>
             )}
 
-            <SettingsSection title="Appearance" description="Auto follows your device.">
+            <SettingsSection title="Appearance">
                 <Segmented aria-label="Theme" value={preference} onChange={setPreference} options={themeOptions} />
             </SettingsSection>
 
-            <SettingsSection title="Your month" description="Budgets, pace and Insights reset on this day. Pick payday if your salary lands mid-month; it changes as soon as you choose.">
+            <SettingsSection title="Your month" description="The day budgets, pace and Insights start again.">
                 <CycleStartPicker />
             </SettingsSection>
 
-            <SettingsSection title="Money" description="The currency every amount is shown in, and the monthly income you plan around.">
+            <SettingsSection title="Money">
                 <form onSubmit={handleSave}>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <Field label="Currency" htmlFor="currency-select" hint="Changes the symbol. Amounts already logged are not converted.">
+                        <Field label="Currency" htmlFor="currency-select" hint="Amounts already logged aren't converted.">
                             <Select id="currency-select" value={currency} onChange={e => setDraft(d => ({ ...d, currency: e.target.value }))}>
                                 {CURRENCIES.map(c => (
                                     <option key={c.code} value={c.code}>{c.symbol} {c.name} ({c.code})</option>
@@ -210,45 +212,55 @@ export function SettingsPage() {
                             </Select>
                         </Field>
                         {isIncomeLocked ? (
-                            <p className="text-label text-ink-faint sm:self-center">Unlock income to see or change your monthly income goal.</p>
+                            <p className="text-label text-ink-faint sm:self-center">Unlock income to change your income goal.</p>
                         ) : (
-                            <Field label="Monthly income goal" htmlFor="income-goal" hint="Optional. Ask Pace and a voice agent plan around it.">
+                            <Field label="Monthly income goal" htmlFor="income-goal" optional>
                                 <AmountField id="income-goal" value={goal} onChange={text => setDraft(d => ({ ...d, goal: text }))} />
                             </Field>
                         )}
                     </div>
-                    <Button type="submit" variant="primary" className="mt-4" loading={savingMoney} disabled={!moneyChanged}>
-                        Save changes
-                    </Button>
-                </form>
-            </SettingsSection>
-
-            <SettingsSection
-                title="Income privacy"
-                description={settings.incomePinEnabled
-                    ? 'Income is behind a PIN. Lock and unlock it from the account menu. It only hides figures on screen; the data itself is not encrypted.'
-                    : 'Put income figures behind a 4-digit PIN, for when someone is looking over your shoulder. It only hides figures on screen; the data itself is not encrypted.'}
-            >
-                <form onSubmit={e => { e.preventDefault(); void (settings.incomePinEnabled ? handleChangePin() : handleEnablePin()); }}>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {settings.incomePinEnabled && pinInput('currentPin', 'Current PIN')}
-                    {pinInput('newPin', settings.incomePinEnabled ? 'New PIN' : 'PIN')}
-                    {pinInput('confirmPin', 'Confirm PIN')}
-                </div>
-                <div className="flex flex-wrap gap-2 mt-4">
-                    {settings.incomePinEnabled ? (
-                        <>
-                            <Button type="submit" variant="primary" loading={pinWorking}>Change PIN</Button>
-                            <Button type="button" variant="secondary" onClick={handleDisablePin} loading={pinWorking}>Turn off</Button>
-                        </>
-                    ) : (
-                        <Button type="submit" variant="primary" loading={pinWorking}>Turn on PIN</Button>
+                    {moneyChanged && (
+                        <div className="flex gap-2 mt-4">
+                            <Button type="submit" variant="primary" loading={savingMoney}>Save</Button>
+                            <Button type="button" variant="ghost" onClick={() => setDraft({})}>Undo</Button>
+                        </div>
                     )}
-                </div>
                 </form>
             </SettingsSection>
 
-            <SettingsSection title="AI" description="Bring your own keys. Pace calls OpenRouter, Deepgram and Google straight from this device.">
+            <SettingsSection title="Income privacy" description="Hides income figures behind a 4-digit PIN. The data itself isn't encrypted.">
+                {pinOpen === null ? (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+                        <p className="text-body text-ink mr-auto">
+                            {settings.incomePinEnabled ? 'On. Lock it from the account menu.' : 'Off'}
+                        </p>
+                        {settings.incomePinEnabled ? (
+                            <div className="flex gap-2">
+                                <Button variant="secondary" size="sm" onClick={() => setPinOpen('change')}>Change PIN</Button>
+                                <Button variant="ghost" size="sm" onClick={() => setPinOpen('off')}>Turn off</Button>
+                            </div>
+                        ) : (
+                            <Button variant="secondary" size="sm" onClick={() => setPinOpen('set')}>Turn on</Button>
+                        )}
+                    </div>
+                ) : (
+                    <form onSubmit={e => { e.preventDefault(); void (pinOpen === 'set' ? handleEnablePin() : pinOpen === 'change' ? handleChangePin() : handleDisablePin()); }}>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            {pinOpen !== 'set' && pinInput('currentPin', 'Current PIN')}
+                            {pinOpen !== 'off' && pinInput('newPin', pinOpen === 'change' ? 'New PIN' : 'PIN')}
+                            {pinOpen !== 'off' && pinInput('confirmPin', 'PIN again')}
+                        </div>
+                        <div className="flex gap-2 mt-4">
+                            <Button type="submit" variant={pinOpen === 'off' ? 'secondary' : 'primary'} loading={pinWorking}>
+                                {pinOpen === 'set' ? 'Turn on PIN' : pinOpen === 'change' ? 'Change PIN' : 'Turn off PIN'}
+                            </Button>
+                            <Button type="button" variant="ghost" onClick={closePin}>Cancel</Button>
+                        </div>
+                    </form>
+                )}
+            </SettingsSection>
+
+            <SettingsSection title="AI" description="Your own keys. Pace calls OpenRouter, Deepgram and Google straight from this device.">
                 <AiSection />
             </SettingsSection>
 
@@ -262,12 +274,12 @@ export function SettingsPage() {
                 title="Backups"
                 description={FEATURES.cloudSync
                     ? 'Your account keeps your data. A backup file is an extra copy you control.'
-                    : 'Everything lives in this browser. Keep a copy somewhere else, so a cleared browser or a lost phone can’t take it with it.'}
+                    : 'Everything lives in this browser. Keep a copy somewhere else.'}
             >
                 <BackupSection />
             </SettingsSection>
 
-            <SettingsSection title="Start over" description="Both ask first, and both can be undone from the toast or from Backups." tone="danger">
+            <SettingsSection title="Start over" description="Both ask first and can be undone." tone="danger">
                 <div className="divide-y divide-line">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3">
                         <div>

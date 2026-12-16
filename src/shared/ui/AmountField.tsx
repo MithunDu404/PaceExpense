@@ -13,8 +13,10 @@ interface AmountFieldProps {
     placeholder?: string;
     autoFocus?: boolean;
     required?: boolean;
-    /** Renders larger, for the one hero amount field (TransactionModal). */
+    /** The form's hero figure: large, with no box (TransactionModal). */
     large?: boolean;
+    /** Colours a large figure as income. */
+    income?: boolean;
     className?: string;
 }
 
@@ -26,9 +28,38 @@ function clean(typed: string, decimalComma: boolean): string | null {
 
 /** A text field on purpose: type=number changes the amount when the mouse
  * wheel moves over it, and hides what was typed when it can't read it. */
-export function AmountField({ value, onChange, large, className, placeholder = '0', ...rest }: AmountFieldProps) {
+export function AmountField({ value, onChange, large, income, className, placeholder = '0', ...rest }: AmountFieldProps) {
     const { settings } = useApp();
     const decimalComma = formatMoneyParts(0.5, settings.currency).fraction.startsWith(',');
+    const change = (typed: string) => {
+        const next = clean(typed, decimalComma);
+        if (next !== null) onChange(next);
+    };
+    if (large) {
+        return (
+            <label className={cn('flex items-baseline gap-1 border-b border-line-strong has-[:focus]:border-ink pb-1 transition-colors', className)}>
+                <span className={cn('text-[clamp(1.5rem,7vw,2rem)] leading-none', value ? (income ? 'text-income-ink' : 'text-ink-dim') : 'text-ink-faint')}>
+                    {income && value ? '+' : ''}{settings.currencySymbol}
+                </span>
+                <input
+                    {...rest}
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    enterKeyHint="next"
+                    placeholder={placeholder}
+                    pattern={rest.required ? '.*[1-9].*' : undefined}
+                    title={rest.required ? 'More than zero' : undefined}
+                    value={value}
+                    onChange={e => change(e.target.value)}
+                    className={cn(
+                        'num min-w-0 flex-1 bg-transparent text-[clamp(2.5rem,12vw,3.25rem)] leading-none font-medium tracking-[-0.04em] placeholder:text-ink-faint focus-visible:outline-none',
+                        income ? 'text-income-ink' : 'text-ink',
+                    )}
+                />
+            </label>
+        );
+    }
     return (
         <Input
             {...rest}
@@ -40,11 +71,8 @@ export function AmountField({ value, onChange, large, className, placeholder = '
             title={rest.required ? 'More than zero' : undefined}
             leading={settings.currencySymbol}
             value={value}
-            onChange={e => {
-                const next = clean(e.target.value, decimalComma);
-                if (next !== null) onChange(next);
-            }}
-            className={cn('num', settings.currencySymbol.length > 1 && 'pl-10', large && 'text-title-lg! font-semibold h-14 pl-10', className)}
+            onChange={e => change(e.target.value)}
+            className={cn('num', settings.currencySymbol.length > 1 && 'pl-10', className)}
         />
     );
 }

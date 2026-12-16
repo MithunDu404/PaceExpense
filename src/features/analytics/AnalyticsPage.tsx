@@ -64,7 +64,11 @@ export function AnalyticsPage() {
     const bars = useMemo(() => monthBars(transactions, barsEnd, startDay), [transactions, barsEnd, startDay]);
     const wrap = useMemo(() => monthWrap(transactions, budgets, month, startDay), [transactions, budgets, month, startDay]);
     const week = useMemo(() => weekCheckIn(transactions, today), [transactions, today]);
-    const worth = useMemo(() => notes(transactions, budgets, month, today, startDay), [transactions, budgets, month, today, startDay]);
+    // A category running ahead already shows in "Where it went", beside its own row.
+    const worth = useMemo(
+        () => notes(transactions, budgets, month, today, startDay).filter(n => n.kind !== 'category-up'),
+        [transactions, budgets, month, today, startDay],
+    );
 
     const compact = useMemo(() => new Intl.NumberFormat(localeForCurrency(settings.currency), { notation: 'compact', maximumFractionDigits: 1 }), [settings.currency]);
     const maxBar = Math.max(...bars.map(b => b.spent), 1);
@@ -82,7 +86,7 @@ export function AnalyticsPage() {
     const noteText = (n: Note) => {
         if (n.kind === 'category-up') {
             return (
-                <><strong className="font-semibold text-ink">{nameOf(n.categoryId)}</strong> is <Money amount={n.delta} trimZero /> ({n.pct}%) ahead of {isCurrent ? `the same point in ${before}` : before}.</>
+                <><strong className="font-semibold text-ink">{nameOf(n.categoryId)}</strong> is <Money amount={n.delta} trimZero /> ahead of {isCurrent ? `the same point in ${before}` : before}.</>
             );
         }
         if (n.kind === 'budget-projection') {

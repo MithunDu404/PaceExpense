@@ -83,8 +83,8 @@ test('Ask Pace answers from an exact lookup the app runs', async ({ page }) => {
   for (const amount of ['40', '35.5']) {
     await page.getByRole('button', { name: 'Add entry' }).click();
     await page.getByLabel(/^Amount/).fill(amount);
-    await page.getByLabel('Description').fill('Chai');
-    await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
+    await page.getByLabel('What for').fill('Chai');
+    await page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
     await page.getByRole('button', { name: 'Add expense' }).click();
   }
   await page.getByRole('button', { name: 'Ask Pace' }).click();
@@ -104,8 +104,8 @@ test('Tidy up renames bank entries, drops a copy, and undoes in one go', async (
   for (let i = 0; i < 2; i++) {
     await page.getByRole('button', { name: 'Add entry' }).click();
     await page.getByLabel(/^Amount/).fill('412');
-    await page.getByLabel('Description').fill(vague);
-    await page.getByLabel('Category').selectOption({ label: 'Food & Dining' });
+    await page.getByLabel('What for').fill(vague);
+    await page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
     await page.getByRole('button', { name: 'Add expense' }).click();
   }
   const table = page.getByRole('table', { name: 'Transactions' });
