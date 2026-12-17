@@ -212,6 +212,28 @@ No model, no new packages:
 - Budget form and the first-run quick budget suggest a limit from the last 3 budgeting months' spend, rounded, with a one-tap "Use ₹X".
 - Tests: 73 unit (13 new), 17 e2e; driven in a phone browser on the sample data.
 
+## Done (landing page, 2026-12-17, `landing/`, uncommitted)
+
+- A static landing page in plain HTML, CSS and JS (no framework, no packages): the dial as a horizon in the hero, a pinned five-figure tour with callouts, a draggable dial, a working keypad with a stopwatch, Tell Pace's four modes, Ask Pace, the privacy map, the pay cycle, the voice agent, and a light "daybreak" with a wall of screens.
+- Every screen is the real app on seeded sample data (`landing/tools/capture.mjs`), in both themes, phone and desktop. The page's figures match those screens.
+- Follows `DESIGN.md`: IBM Plex fonts (bundled), graphite and bone, one orange accent, no emoji, light/dark toggle, hide amounts, reduced motion.
+- Checked at 1440 and 375 wide: no sideways scroll, no console errors.
+
+- Review pass (2026-12-17):
+  - Scroll motion reads positions only when the page's size changes, so a scroll frame does no layout reads.
+  - Moving parts use transforms only. The horizon glow has no blur filter, and the grain has no blend mode (and is off on touch screens).
+  - Phones get a section menu, a swipeable tour (one screen instead of a 4,200px pinned scroll) and 44px tap targets. The Tell tabs and the bank statement no longer clip or break words.
+  - Everything above the finale uses the sample day (Wed 16 Dec, day 16/31). The finale, pay cycle and footer use the visitor's date.
+  - Fig. 2 spotlights the dial instead of zooming, which had cut off ₹13,539.
+  - The nav turns bone over the daybreak section.
+  - The dial is scrubbable: tap or drag, and its trace rewinds with a dotted projection.
+  - Other motion: the hero loads without JS and its cards count up, the voice agent's reply arrives word by word, packets travel the privacy map, and the pay-cycle bars and the footer ruler animate.
+
+## Next (landing)
+
+- Put the deployed app's address in `APP_URL` (`landing/main.js`); it points at the GitHub repo for now.
+- Host it (any static host; e.g. a second Vercel project with `landing/` as its root).
+
 ## Next (design)
 
 1. Weekly check-in as a notification (needs push or email; the PWA has neither yet).

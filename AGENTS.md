@@ -13,6 +13,8 @@ npm run typecheck       # tsc -b (app, server, configs)
 npm test                # vitest: unit tests, plus the agent's server and db/schema.sql on an in-memory Postgres
 npm run test:e2e        # playwright on the offline build (first run: npx playwright install chromium)
 npm run build && npm run build:cloud   # dist/ (offline PWA) and dist-cloud/ + server/build (what vercel.json deploys)
+python -m http.server 5190 --directory landing   # the static landing page (no build)
+node landing/tools/capture.mjs http://localhost:5174   # re-shoot its screens (iPhone status bar baked in, clock fixed to 16 Dec 2026) into landing/tools/out; then ffmpeg to WebP in landing/assets/shots: phones 1080 wide q90, wall copies `-sm` 540 wide q85, desktop full size q90
 ```
 
 ## Gotchas
@@ -35,4 +37,5 @@ npm run build && npm run build:cloud   # dist/ (offline PWA) and dist-cloud/ + s
 - `src/features/capture/captureParse.ts` decides when the AI is skipped. If it might be wrong, it must return low confidence; add a test for every phrase you teach it.
 - Backups/restore/snapshots live in `src/shared/context/BackupContext.tsx`; a new data-layer function must exist in both `cloud.ts` and `local.ts`.
 - The offline build (default) swaps implementations via the `@data-impl` / `@auth-impl` aliases; keep both sides compiling.
+- `landing/` is a separate static page: figures written into `index.html` and `main.js` must match the captured sample data, so re-shoot and re-check them together.
 - Styling: follow `DESIGN.md` (contract + review rubric); semantic tokens from `src/styles/tokens.css` only; primitives from `src/shared/ui/`.

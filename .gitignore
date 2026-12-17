@@ -41,3 +41,6 @@ test-results
 playwright-report
 coverage
 .neon
+
+# Landing page screenshot captures (converted to landing/assets/shots)
+landing/tools/out
