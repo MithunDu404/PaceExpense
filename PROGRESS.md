@@ -212,7 +212,7 @@ No model, no new packages:
 - Budget form and the first-run quick budget suggest a limit from the last 3 budgeting months' spend, rounded, with a one-tap "Use ₹X".
 - Tests: 73 unit (13 new), 17 e2e; driven in a phone browser on the sample data.
 
-## Done (landing page, 2026-12-17, `landing/`, uncommitted)
+## Done (landing page, 2026-12-17, `landing/`, branch `landing-page`)
 
 - A static landing page in plain HTML, CSS and JS (no framework, no packages): the dial as a horizon in the hero, a pinned five-figure tour with callouts, a draggable dial, a working keypad with a stopwatch, Tell Pace's four modes, Ask Pace, the privacy map, the pay cycle, the voice agent, and a light "daybreak" with a wall of screens.
 - Every screen is the real app on seeded sample data (`landing/tools/capture.mjs`), in both themes, phone and desktop. The page's figures match those screens.
@@ -229,9 +229,15 @@ No model, no new packages:
   - The dial is scrubbable: tap or drag, and its trace rewinds with a dotted projection.
   - Other motion: the hero loads without JS and its cards count up, the voice agent's reply arrives word by word, packets travel the privacy map, and the pay-cycle bars and the footer ruler animate.
 
+- Minimal redesign (2026-12-17, after the commit above):
+  - Cut to 7 sections and 443 words of copy (was 11 and 1,094). The tour, Ask Pace, pay cycle, voice agent, colophon, pledges and spec line are gone; the tech stack is one line in the footer.
+  - The idea is one day: ember light on the night horizon warms through the page and breaks into daylight at the end. Every gradient is that light, never decoration (DESIGN.md bans gradient text and glow blobs).
+  - New centrepiece, "One number": a pinned gauge scrubbed by scroll. The budget fills with what's spent, what's left splits into 16 day slices, and today's slice lights up as ₹846.
+  - Parallax, the sunrise arc, the wall, the laptop lid, the privacy line's word-by-word reveal and the nav progress run on CSS scroll-driven timelines (`@supports`, so older browsers show the still page). JS only drives the nav state and the gauge.
+- Template-look pass: no status pill, floating stat cards, numbered eyebrows, pill tags, pulsing CTA, grain, blueprint hairlines, accent-coloured key words or "·"-joined mono strings; copy is plain sentences. A fixed `.sky` behind the page warms from oxblood to amber with scroll, headings rack-focus in (blur to sharp, scroll-linked), and a sun rises inside daybreak's horizon. Anything wide inside `.dawn__sky` must stay clipped (`overflow: clip`), or phones scroll sideways.
+
 ## Next (landing)
 
-- Put the deployed app's address in `APP_URL` (`landing/main.js`); it points at the GitHub repo for now.
 - Host it (any static host; e.g. a second Vercel project with `landing/` as its root).
 
 ## Next (design)

@@ -29,19 +29,16 @@
   <div class="nav__in">
     <a class="brand" href="#top" aria-label="Pace, back to top"><span class="brand__mark" aria-hidden="true"></span>Pace</a>
     <nav class="nav__links" aria-label="Sections">
+      <a href="#number">One number</a>
       <a href="#dial">The dial</a>
-      <a href="#log">Logging</a>
-      <a href="#tell">Tell Pace</a>
+      <a href="#log">Try it</a>
       <a href="#privacy">Privacy</a>
     </nav>
     <div class="nav__tools">
-      <button class="icon-btn" type="button" data-hide-toggle aria-pressed="false" aria-label="Hide amounts on this page" title="Hide amounts">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="eye-open" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle class="eye-open" cx="12" cy="12" r="3"/><path class="eye-shut" d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.4M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7c1.7 0 3.2-.4 4.5-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
-      </button>
       <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch to the light theme" title="Theme">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle class="sun" cx="12" cy="12" r="4"/><path class="sun" d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/><path class="moon" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
       </button>
-      <a class="key key--sm" href="#" data-app-link>Open Pace</a>
+      <a class="key key--sm" href="https://pace-expense.vercel.app">Open Pace</a>
       <button class="icon-btn nav__menu-btn" type="button" aria-expanded="false" aria-controls="nav-menu" aria-label="Sections" data-menu-btn>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path class="bars" d="M4 8h16M4 16h16"/><path class="cross" d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
@@ -49,146 +46,123 @@
   </div>
   <nav class="nav__menu" id="nav-menu" aria-label="Sections" data-menu hidden>
     <ol>
-      <li><a href="#tour"><span class="unit">01</span>Tour</a></li>
-      <li><a href="#dial"><span class="unit">02</span>The dial</a></li>
-      <li><a href="#log"><span class="unit">03</span>Logging</a></li>
-      <li><a href="#tell"><span class="unit">04</span>Tell Pace</a></li>
-      <li><a href="#ask"><span class="unit">05</span>Ask Pace</a></li>
-      <li><a href="#privacy"><span class="unit">06</span>Privacy</a></li>
-      <li><a href="#cycle"><span class="unit">07</span>Your month</a></li>
-      <li><a href="#talk"><span class="unit">08</span>Voice agent</a></li>
-      <li><a href="#screens"><span class="unit">09</span>Every screen</a></li>
+      <li><a href="#number">One number</a></li>
+      <li><a href="#dial">The dial</a></li>
+      <li><a href="#log">Three taps</a></li>
+      <li><a href="#tell">Tell Pace</a></li>
+      <li><a href="#privacy">Privacy</a></li>
+      <li><a href="#screens">Every screen</a></li>
     </ol>
   </nav>
-  <span class="nav__progress" aria-hidden="true" data-progress></span>
+  <span class="nav__progress" aria-hidden="true"></span>
 </header>
+
+<div class="sky" aria-hidden="true"><i class="sky__dusk"></i><i class="sky__ember"></i></div>
 
 <main id="main">
 
-<!-- ───────────── Hero ───────────── -->
+<!-- ───────────── Hero: night, with the month on the horizon ───────────── -->
 <section class="hero" id="top">
   <div class="hero__copy wrap">
-    <p class="readout"><span data-sample-label>WED 16 DEC · DAY 16/31</span><span class="readout__sep">·</span><span>ON PACE</span></p>
     <h1 class="hero__title">
       <span class="line"><span>Spend at a</span></span>
       <span class="line"><span>pace <span class="inline-dial" aria-hidden="true" data-inline-dial><svg viewBox="0 0 120 44"><g class="inline-dial__ticks"></g><path class="inline-dial__guide" d="M8 34 L112 10"/><path class="inline-dial__trace" d=""/><line class="inline-dial__needle" x1="0" y1="4" x2="0" y2="40"/></svg></span> you</span></span>
       <span class="line"><span>can see.</span></span>
     </h1>
-    <p class="hero__lede">Pace turns this month's budget into one number for today, logs a spend in three taps and keeps every entry on your phone. No bank login. No ads. It works offline.</p>
+    <p class="hero__lede">Pace divides what is left of your budget by the days left, so you always know what today can take.</p>
     <div class="hero__cta">
-      <a class="key" href="#" data-app-link>Open Pace <span aria-hidden="true">→</span></a>
-      <a class="ghost" href="#tour">See it work</a>
+      <a class="key" href="https://pace-expense.vercel.app">Open Pace <span aria-hidden="true">→</span></a>
+      <a class="ghost" href="#number">See how it works</a>
     </div>
-    <ul class="spec" aria-label="Key facts">
-      <li>Free</li><li>Installs as an app</li><li>10 currencies</li><li>English · हिंदी voice</li>
-    </ul>
   </div>
 
   <div class="hero__stage">
-  <div class="horizon" aria-hidden="true">
-    <div class="horizon__glow"></div>
-    <svg class="horizon__dial" viewBox="-1000 -140 2000 640" preserveAspectRatio="xMidYMin slice" data-horizon>
-      <defs>
-        <radialGradient id="planet" cx="0" cy="0" r="1000" gradientUnits="userSpaceOnUse">
-          <stop offset="0.86" style="stop-color: var(--planet-core)"/>
-          <stop offset="1" style="stop-color: var(--planet-rim)"/>
-        </radialGradient>
-        <linearGradient id="rim" x1="-900" x2="900" y1="0" y2="0" gradientUnits="userSpaceOnUse">
-          <stop offset="0" style="stop-color: var(--ink)" stop-opacity="0"/>
-          <stop offset="0.5" style="stop-color: var(--ink)" stop-opacity="0.9"/>
-          <stop offset="1" style="stop-color: var(--ink)" stop-opacity="0"/>
-        </linearGradient>
-      </defs>
-      <circle cx="0" cy="0" r="1000" fill="url(#planet)" transform="translate(0 1000)"/>
-      <circle class="horizon__rim" cx="0" cy="1000" r="1000" fill="none" stroke="url(#rim)"/>
-      <g class="horizon__ticks" transform="translate(0 1000)"></g>
-      <g class="horizon__needle" transform="translate(0 1000)">
-        <g class="horizon__needle-arm">
-          <line x1="0" y1="-1000" x2="0" y2="-1090"/>
-          <rect x="-7" y="-1106" width="14" height="18" rx="3"/>
+    <div class="horizon" aria-hidden="true">
+      <div class="ember"><i></i><i></i><i></i></div>
+      <svg class="horizon__dial" viewBox="-1000 -140 2000 640" preserveAspectRatio="xMidYMin slice" data-horizon>
+        <defs>
+          <radialGradient id="planet" cx="0" cy="0" r="1000" gradientUnits="userSpaceOnUse">
+            <stop offset="0.86" style="stop-color: var(--planet-core)"/>
+            <stop offset="1" style="stop-color: var(--planet-rim)"/>
+          </radialGradient>
+          <linearGradient id="rim" x1="-900" x2="900" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+            <stop offset="0" style="stop-color: var(--accent)" stop-opacity="0"/>
+            <stop offset="0.5" style="stop-color: var(--rim-hot)" stop-opacity="1"/>
+            <stop offset="1" style="stop-color: var(--accent)" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <circle cx="0" cy="0" r="1000" fill="url(#planet)" transform="translate(0 1000)"/>
+        <circle class="horizon__rim" cx="0" cy="1000" r="1000" fill="none" stroke="url(#rim)"/>
+        <g class="horizon__ticks" transform="translate(0 1000)"></g>
+        <g class="horizon__needle" transform="translate(0 1000)">
+          <g class="horizon__needle-arm">
+            <line x1="0" y1="-1000" x2="0" y2="-1090"/>
+            <rect x="-7" y="-1106" width="14" height="18" rx="3"/>
+          </g>
         </g>
-      </g>
-    </svg>
-  </div>
+      </svg>
+    </div>
 
-  <div class="hero__device">
-    <figure class="phone phone--hero" data-rise>
-      <span class="phone__side" aria-hidden="true"></span>
-      <div class="phone__screen">
-        <img class="shot shot--dark" src="assets/shots/home-dark.webp" width="390" height="844" alt="Pace Home: ₹13,539 left to spend, ₹846 a day for 16 days, ₹233 under pace, with the pace dial below." fetchpriority="high">
-        <img class="shot shot--light" src="assets/shots/home-light.webp" width="390" height="844" alt="" loading="lazy">
-      </div>
-    </figure>
-    <div class="float float--a" data-depth="1.2"><span class="unit">Today</span><strong><span class="amt" data-count="846">₹846</span></strong><span>a day for 16 days</span></div>
-    <div class="float float--b" data-depth="-0.8"><span class="unit">Pace</span><strong class="pos"><span class="amt" data-count="233">₹233</span></strong><span>under, on day 16</span></div>
-    <div class="float float--c" data-depth="1.8"><span class="unit">Bills</span><span>heading <span class="amt">₹200</span> over by 31 Dec</span></div>
-  </div>
+    <div class="hero__device">
+      <figure class="phone phone--hero">
+        <span class="phone__side" aria-hidden="true"></span>
+        <div class="phone__screen">
+          <img class="shot shot--dark" src="assets/shots/home-dark.webp" width="390" height="844" alt="Pace Home: ₹13,539 left to spend, ₹846 a day for 16 days, ₹233 under pace, with the pace dial below." fetchpriority="high">
+          <img class="shot shot--light" src="assets/shots/home-light.webp" width="390" height="844" alt="" loading="lazy">
+        </div>
+      </figure>
+    </div>
   </div>
 </section>
 
-<!-- ───────────── Instrument tour (pinned phone) ───────────── -->
-<section class="tour" id="tour" aria-labelledby="tour-title">
-  <div class="tour__pin">
-    <div class="wrap tour__grid">
-      <div class="tour__head">
-        <p class="eyebrow"><span class="idx">01</span>A tour of the instrument</p>
-        <h2 id="tour-title" class="h2">Read it like a gauge,<br>not a spreadsheet.</h2>
-        <ol class="tour__steps" data-tour-list>
-          <li data-step="0" class="is-on"><span class="unit">Fig. 1 · Home</span>One number for today. What's left, divided by the days left.</li>
-          <li data-step="1"><span class="unit">Fig. 2 · The dial</span>One tick per day. Your spending climbs in steps; the dashed line is an even month.</li>
-          <li data-step="2"><span class="unit">Fig. 3 · Plan</span>Budgets as bars with a tick for where today should be. Over pace is said in words.</li>
-          <li data-step="3"><span class="unit">Fig. 4 · Insights</span>This month against the same days last month, so a payday never fakes a trend.</li>
-          <li data-step="4"><span class="unit">Fig. 5 · On the metro</span>One tap hides every amount. Income can sit behind a PIN.</li>
-        </ol>
-        <div class="reel" data-reel>
-          <div class="reel__track" data-reel-track>
-            <figure class="reel__slide"><div class="phone phone--reel"><span class="phone__side" aria-hidden="true"></span><div class="phone__screen"><img class="shot shot--dark" src="assets/shots/home-dark.webp" width="390" height="844" alt="Home screen with today's figure." loading="lazy"><img class="shot shot--light" src="assets/shots/home-light.webp" width="390" height="844" alt="" loading="lazy"></div></div><figcaption><span class="unit">Fig. 1 · Home</span>One number for today. What's left, divided by the days left.</figcaption></figure>
-            <figure class="reel__slide"><div class="phone phone--reel"><span class="phone__side" aria-hidden="true"></span><div class="phone__screen"><img class="shot shot--dark" src="assets/shots/home-dark.webp" width="390" height="844" alt="The pace dial on Home." loading="lazy"><img class="shot shot--light" src="assets/shots/home-light.webp" width="390" height="844" alt="" loading="lazy"><span class="spot" aria-hidden="true"></span></div></div><figcaption><span class="unit">Fig. 2 · The dial</span>One tick per day. Your spending climbs in steps; the dashed line is an even month.</figcaption></figure>
-            <figure class="reel__slide"><div class="phone phone--reel"><span class="phone__side" aria-hidden="true"></span><div class="phone__screen"><img class="shot shot--dark" src="assets/shots/plan-dark.webp" width="390" height="844" alt="Plan: three budgets with today ticks." loading="lazy"><img class="shot shot--light" src="assets/shots/plan-light.webp" width="390" height="844" alt="" loading="lazy"></div></div><figcaption><span class="unit">Fig. 3 · Plan</span>Budgets as bars with a tick for where today should be. Over pace is said in words.</figcaption></figure>
-            <figure class="reel__slide"><div class="phone phone--reel"><span class="phone__side" aria-hidden="true"></span><div class="phone__screen"><img class="shot shot--dark" src="assets/shots/insights-dark.webp" width="390" height="844" alt="Insights: this week, in, out and kept, and where it went." loading="lazy"><img class="shot shot--light" src="assets/shots/insights-light.webp" width="390" height="844" alt="" loading="lazy"></div></div><figcaption><span class="unit">Fig. 4 · Insights</span>This month against the same days last month, so a payday never fakes a trend.</figcaption></figure>
-            <figure class="reel__slide"><div class="phone phone--reel"><span class="phone__side" aria-hidden="true"></span><div class="phone__screen"><img class="shot shot--dark" src="assets/shots/hidden-dark.webp" width="390" height="844" alt="Home with every amount hidden." loading="lazy"><img class="shot shot--light" src="assets/shots/hidden-light.webp" width="390" height="844" alt="" loading="lazy"></div></div><figcaption><span class="unit">Fig. 5 · On the metro</span>One tap hides every amount. Income can sit behind a PIN.</figcaption></figure>
+<!-- ───────────── One number: the month's arithmetic, scrubbed by scroll ───────────── -->
+<section class="count" id="number" aria-labelledby="count-title" data-count-scene data-stage="0">
+  <div class="count__pin">
+    <div class="count__glow" aria-hidden="true"></div>
+    <div class="wrap count__in">
+      <h2 class="sr-only" id="count-title">One number for today</h2>
+      <p class="sr-only">Of a ₹27,500 budget, ₹13,961 is spent. The ₹13,539 left is shared over the 16 days left, so today you can spend ₹846.</p>
+      <div class="count__stage" aria-hidden="true">
+        <svg class="gauge" viewBox="-210 -200 420 222">
+          <path class="gauge__track" d="M-180 0 A180 180 0 0 1 180 0" pathLength="1"/>
+          <path class="gauge__left" d="M-180 0 A180 180 0 0 1 180 0" pathLength="1"/>
+          <path class="gauge__spent" d="M-180 0 A180 180 0 0 1 180 0" pathLength="1"/>
+          <path class="gauge__today" d="M-180 0 A180 180 0 0 1 180 0" pathLength="1"/>
+          <g class="gauge__slices" data-gauge-slices></g>
+          <g class="gauge__ends"><text x="-180" y="20">0</text><text x="180" y="20">27,500</text></g>
+        </svg>
+        <div class="count__read">
+          <div class="count__labels">
+            <p class="unit" data-s="0">December's budget</p>
+            <p class="unit" data-s="1">Left to spend</p>
+            <p class="unit" data-s="2">Left, over 16 days</p>
+            <p class="unit" data-s="3">Yours for today</p>
           </div>
-          <div class="reel__dots" role="group" aria-label="Choose a figure" data-reel-dots>
-            <button type="button" aria-label="Figure 1" aria-current="true"></button><button type="button" aria-label="Figure 2"></button><button type="button" aria-label="Figure 3"></button><button type="button" aria-label="Figure 4"></button><button type="button" aria-label="Figure 5"></button>
-          </div>
+          <p class="count__figure"><span class="amt" data-count-figure>₹27,500</span></p>
         </div>
       </div>
-      <div class="tour__stage" data-tour-stage data-step="0">
-        <figure class="phone phone--tour">
-          <span class="phone__side" aria-hidden="true"></span>
-          <div class="phone__screen">
-            <div class="tour__shot" data-shot="0"><img class="shot shot--dark" src="assets/shots/home-dark.webp" width="390" height="844" alt="Home screen with today's figure." loading="lazy"><img class="shot shot--light" src="assets/shots/home-light.webp" width="390" height="844" alt="" loading="lazy"></div>
-            <div class="tour__shot" data-shot="1"><img class="shot shot--dark" src="assets/shots/home-dark.webp" width="390" height="844" alt="The pace dial on Home." loading="lazy"><img class="shot shot--light" src="assets/shots/home-light.webp" width="390" height="844" alt="" loading="lazy"><span class="spot" aria-hidden="true"></span></div>
-            <div class="tour__shot" data-shot="2"><img class="shot shot--dark" src="assets/shots/plan-dark.webp" width="390" height="844" alt="Plan: three budgets with today ticks." loading="lazy"><img class="shot shot--light" src="assets/shots/plan-light.webp" width="390" height="844" alt="" loading="lazy"></div>
-            <div class="tour__shot" data-shot="3"><img class="shot shot--dark" src="assets/shots/insights-dark.webp" width="390" height="844" alt="Insights: this week, in, out and kept, and where it went." loading="lazy"><img class="shot shot--light" src="assets/shots/insights-light.webp" width="390" height="844" alt="" loading="lazy"></div>
-            <div class="tour__shot" data-shot="4"><img class="shot shot--dark" src="assets/shots/hidden-dark.webp" width="390" height="844" alt="Home with every amount hidden." loading="lazy"><img class="shot shot--light" src="assets/shots/hidden-light.webp" width="390" height="844" alt="" loading="lazy"></div>
-          </div>
-          <div class="phone__lens" data-lens aria-hidden="true"></div>
-        </figure>
-        <svg class="callouts" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" data-callout-lines></svg>
-        <div class="callout-labels" aria-hidden="true" data-callout-labels></div>
+      <div class="count__subs" aria-hidden="true">
+        <p data-s="0">Everything you planned to spend this month.</p>
+        <p data-s="1"><span class="amt">₹13,961</span> spent so far, inside budgets.</p>
+        <p data-s="2">Split evenly, today included.</p>
+        <p data-s="3"><span class="amt">₹233</span> under pace, on day 16.</p>
       </div>
+      <ol class="count__steps" aria-hidden="true"><li>Budget</li><li>Spent</li><li>Days</li><li>Today</li></ol>
     </div>
-    <div class="tour__progress" aria-hidden="true"><span data-tour-bar></span></div>
-  </div>
-  <div class="tour__track" aria-hidden="true">
-    <div data-tour-mark="0"></div><div data-tour-mark="1"></div><div data-tour-mark="2"></div><div data-tour-mark="3"></div><div data-tour-mark="4"></div>
   </div>
 </section>
 
-<!-- ───────────── The dial (interactive) ───────────── -->
+<!-- ───────────── The dial ───────────── -->
 <section class="dial-sec wrap" id="dial" aria-labelledby="dial-title">
   <div class="sec-head">
-    <p class="eyebrow"><span class="idx">02</span>The dial</p>
-    <h2 id="dial-title" class="h2" data-split><span class="line"><span>Drag through the month.</span></span><span class="line"><span class="dim">Every day reads back.</span></span></h2>
-    <p class="lede">This is the dial from Home, drawn live on this page. The stepped line is what was spent inside budgets; the dashed line is an even month. Move the budget and watch the verdict change.</p>
+    <h2 id="dial-title" class="h2" data-split><span class="line"><span>Drag to any day.</span></span><span class="line"><span class="dim">It tells you where you stood.</span></span></h2>
   </div>
 
   <div class="dial" data-dial>
     <div class="dial__readout" aria-live="polite">
       <p class="unit" data-dial-date>WED 16 DEC · DAY 16/31 · TODAY</p>
       <p class="dial__big"><span class="amt" data-dial-spent>₹13,961</span><span class="dial__of">spent of a pace of <span class="amt" data-dial-pace>₹14,194</span></span></p>
-      <p class="dial__verdict" data-dial-verdict><span class="mark mark--pos"></span><span class="amt">₹233</span> under pace</p>
+      <p class="dial__verdict" data-dial-verdict><span class="mark"></span><span class="amt">₹233</span> under pace</p>
     </div>
     <div class="dial__plot">
       <svg viewBox="0 0 1000 320" preserveAspectRatio="none" class="dial__svg" data-dial-svg role="img" aria-label="Cumulative spending against an even pace for each day of the month.">
@@ -209,21 +183,16 @@
       <label class="budget-ctl"><span class="unit">Monthly budget</span><output class="amt" data-budget-out>₹27,500</output>
         <input type="range" min="18000" max="40000" step="500" value="27500" data-budget-range aria-label="Monthly budget">
       </label>
-      <ul class="ledger ledger--inline">
-        <li><span>Left</span><strong class="amt" data-dial-left>₹13,539</strong></li>
-        <li><span>A day, from here</span><strong class="amt" data-dial-daily>₹846</strong></li>
-      </ul>
     </div>
   </div>
 </section>
 
-<!-- ───────────── Three taps (sandbox) ───────────── -->
+<!-- ───────────── Three taps ───────────── -->
 <section class="log-sec" id="log" aria-labelledby="log-title">
   <div class="wrap log">
     <div class="log__copy">
-      <p class="eyebrow"><span class="idx">03</span>Logging</p>
-      <h2 id="log-title" class="h2" data-split><span class="line"><span>Amount first.</span></span><span class="line"><span>Then a category.</span></span><span class="line"><span class="dim">That's the entry.</span></span></h2>
-      <p class="lede">Try it. Type an amount on the keypad (or your keyboard), tap a category, save. The chips are your most used categories, and a repeat like your usual coffee is a single tap.</p>
+      <h2 id="log-title" class="h2" data-split><span class="line"><span>Logged before</span></span><span class="line"><span class="dim">the chai cools.</span></span></h2>
+      <p class="lede">Type an amount on the keypad or your keyboard, then tap a category.</p>
       <div class="stopwatch" data-stopwatch>
         <p class="unit">Stopwatch</p>
         <p class="stopwatch__time"><span data-sw-time>0.0</span><span class="stopwatch__unit">s</span></p>
@@ -268,10 +237,9 @@
 <section class="tell-sec wrap" id="tell" aria-labelledby="tell-title">
   <div class="sec-head sec-head--split">
     <div>
-      <p class="eyebrow"><span class="idx">04</span>Tell Pace</p>
-      <h2 id="tell-title" class="h2" data-split><span class="line"><span>Say it the way</span></span><span class="line"><span>you'd text a friend.</span></span></h2>
+      <h2 id="tell-title" class="h2" data-split><span class="line"><span>Or just say it.</span></span></h2>
     </div>
-    <p class="lede">Type a sentence, speak, snap a bill or drop in a bank statement. Pace reads it into entries you check before anything is saved. Its own parser goes first and works offline; a model is asked only when the parser isn't sure.</p>
+    <p class="lede">Type, speak, snap a bill or drop in a statement. You check every entry before it's saved.</p>
   </div>
 
   <div class="tell" data-tell>
@@ -290,24 +258,7 @@
         <ul class="tell__rows" data-tell-rows></ul>
       </div>
     </div>
-    <p class="tell__foot unit" data-tell-foot>Read on your phone by Pace's own parser · no model needed</p>
-  </div>
-</section>
-
-<!-- ───────────── Ask Pace ───────────── -->
-<section class="ask-sec wrap" id="ask" aria-labelledby="ask-title">
-  <div class="ask">
-    <div class="ask__copy">
-      <p class="eyebrow"><span class="idx">05</span>Ask Pace</p>
-      <h2 id="ask-title" class="h2" data-split><span class="line"><span>Questions answered</span></span><span class="line"><span class="dim">with your own numbers.</span></span></h2>
-      <p class="lede">Pace works out every total itself, over every entry, then lets the model put it into words. The model never adds up. Anything it suggests changing waits for your Apply, with Undo after.</p>
-      <div class="ask__qs" role="group" aria-label="Sample questions" data-ask-qs>
-        <button type="button" class="q is-on" data-q="0">Why is December higher than November?</button>
-        <button type="button" class="q" data-q="1">Can I afford a ₹3,000 dinner this weekend?</button>
-        <button type="button" class="q" data-q="2">Where did food go this month?</button>
-      </div>
-    </div>
-    <div class="ask__answer" aria-live="polite" data-ask-answer></div>
+    <p class="tell__foot" data-tell-foot>Pace's own parser read this on the phone. No AI model was needed.</p>
   </div>
 </section>
 
@@ -315,9 +266,8 @@
 <section class="privacy-sec" id="privacy" aria-labelledby="privacy-title">
   <div class="wrap privacy">
     <div class="sec-head">
-      <p class="eyebrow"><span class="idx">06</span>Privacy</p>
-      <h2 id="privacy-title" class="h2" data-split><span class="line"><span>Your money has</span></span><span class="line"><span>one address.</span></span></h2>
-      <p class="lede">By default Pace keeps everything in your phone's browser and opens with no signal. Sync is there if you sign in. Your AI keys go only to the provider you picked.</p>
+      <h2 id="privacy-title" class="say" data-say>Your money has one address. It's your phone.</h2>
+      <p class="lede">It works on a plane and never asks for your bank login. The AI runs on a key you paste in yourself.</p>
       <button type="button" class="key key--ghost" data-hide-toggle aria-pressed="false"><span data-hide-label>Hide every amount on this page</span></button>
     </div>
 
@@ -328,6 +278,7 @@
         <path id="fp-sync" class="flow__path flow__path--soft" d="M280 210 C 340 210, 350 330, 400 330"/>
         <path id="fp-bk" class="flow__path flow__path--live" d="M280 210 C 220 210, 210 110, 160 110"/>
         <path id="fp-bank" class="flow__path flow__path--cut" d="M160 310 C 210 310, 205 275, 216 260"/>
+        <line class="flow__x" x1="207" y1="251" x2="225" y2="269"/><line class="flow__x" x1="225" y1="251" x2="207" y2="269"/>
         <g class="flow__packets">
           <circle r="3.5"><animateMotion dur="2.4s" repeatCount="indefinite" begin="0s"><mpath href="#fp-or"/></animateMotion></circle>
           <circle r="3.5"><animateMotion dur="2.4s" repeatCount="indefinite" begin="0.8s"><mpath href="#fp-g"/></animateMotion></circle>
@@ -335,7 +286,6 @@
           <circle r="3.5"><animateMotion dur="2.8s" repeatCount="indefinite" begin="0.4s"><mpath href="#fp-bk"/></animateMotion></circle>
           <circle r="3.5" class="is-stopped"><animateMotion dur="1.6s" repeatCount="indefinite" begin="0.2s"><mpath href="#fp-bank"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="1.6s" repeatCount="indefinite" begin="0.2s"/></circle>
         </g>
-        <line class="flow__x" x1="207" y1="251" x2="225" y2="269"/><line class="flow__x" x1="225" y1="251" x2="207" y2="269"/>
         <rect class="flow__core" x="232" y="158" width="96" height="104" rx="14"/>
         <rect class="flow__core-screen" x="242" y="168" width="76" height="84" rx="6"/>
         <line class="flow__core-needle" x1="292" y1="186" x2="292" y2="240"/>
@@ -347,69 +297,17 @@
       <span class="flow__node flow__node--l flow__node--cut" style="--x: 28.6%; --y: 73.8%"><b>Bank login</b><small>never asked for</small></span>
       <span class="flow__core-label">Your phone</span>
     </div>
-
-    <ul class="ledger ledger--pledges">
-      <li><span class="unit">Offline first</span><p>Entries live in IndexedDB on your device. Pace opens and saves on a plane.</p></li>
-      <li><span class="unit">No bank login</span><p>You type, speak, snap or import. Nothing reads your bank account.</p></li>
-      <li><span class="unit">Your keys</span><p>OpenRouter, Deepgram and Google keys stay in this browser. Never in a backup, never in a log.</p></li>
-      <li><span class="unit">Income PIN</span><p>Lock income away from every screen and from Ask Pace until you unlock it.</p></li>
-      <li><span class="unit">Snapshots</span><p>One a day and one before every restore, import or reset. Each comes with Undo.</p></li>
-    </ul>
-  </div>
-</section>
-
-<!-- ───────────── Pay cycle ───────────── -->
-<section class="cycle-sec wrap" id="cycle" aria-labelledby="cycle-title">
-  <div class="cycle" data-cycle>
-    <div>
-      <p class="eyebrow"><span class="idx">07</span>Your month</p>
-      <h2 id="cycle-title" class="h2">Paid on the 25th?<br><span class="dim">Start the month there.</span></h2>
-      <p class="lede">Budgets, the dial and Insights all follow the day your money arrives. Change it later and this month's budgets stay this month's.</p>
-    </div>
-    <div class="cycle__ctl">
-      <label class="cycle__pick"><span class="unit">My month starts on day</span>
-        <span class="cycle__val" data-cycle-val>25</span>
-        <input type="range" min="1" max="28" value="25" data-cycle-range aria-label="Day the month starts">
-      </label>
-      <p class="cycle__period" data-cycle-period>25 Nov – 24 Dec</p>
-      <div class="cycle__strip" data-cycle-strip aria-hidden="true"></div>
-    </div>
-  </div>
-</section>
-
-<!-- ───────────── Talk to it ───────────── -->
-<section class="talk-sec wrap" id="talk" aria-labelledby="talk-title">
-  <div class="talk">
-    <div class="talk__copy">
-      <p class="eyebrow"><span class="idx">08</span>Voice agent</p>
-      <h2 id="talk-title" class="h2">Talk to it while<br><span class="dim">you walk home.</span></h2>
-      <p class="lede">Pace runs as an MCP server, so a voice assistant like Claude's voice mode can add, fix and read entries out loud. Every change is logged and can be put back.</p>
-    </div>
-    <div class="talk__log" data-talk>
-      <p class="talk__line talk__line--you" data-reveal><span class="unit">You</span>Add 340 for lunch with Riya and 90 for the auto back.</p>
-      <p class="talk__line talk__line--agent" data-reveal data-stream><span class="unit">Assistant</span>Added two: <span class="amt">₹340</span> lunch in Food &amp; Dining and <span class="amt">₹90</span> auto in Transport. <span class="amt">₹13,109</span> left, about <span class="amt">₹819</span> a day.</p>
-      <div class="talk__card" data-reveal>
-        <p class="unit">Saved · 2 entries</p>
-        <ul>
-          <li><span>Lunch with Riya</span><span class="amt">−₹340</span></li>
-          <li><span>Auto back</span><span class="amt">−₹90</span></li>
-        </ul>
-        <p class="talk__actions"><span>Edit</span><span>Delete</span><span>Put back</span></p>
-      </div>
-    </div>
   </div>
 </section>
 
 <!-- ───────────── Daybreak: every screen ───────────── -->
-<section class="dawn" id="screens" data-scrub="dawn" aria-labelledby="dawn-title">
-  <div class="dawn__sky" aria-hidden="true"></div>
+<section class="dawn" id="screens" aria-labelledby="dawn-title">
+  <div class="dawn__sky" aria-hidden="true"><i class="dawn__sun"></i></div>
   <div class="dawn__in">
     <div class="wrap dawn__head">
-      <p class="eyebrow"><span class="idx">09</span>Every screen</p>
       <h2 id="dawn-title" class="h2 h2--xl" data-split><span class="line"><span>Calm in the dark.</span></span><span class="line"><span>Clear by day.</span></span></h2>
-      <p class="lede">Graphite and bone, designed together. Every chart is drawn by hand in SVG, every figure has tabular numerals, and nothing about spending is ever red.</p>
     </div>
-    <div class="wall" aria-hidden="true" data-wall>
+    <div class="wall" aria-hidden="true">
       <div class="wall__plane">
         <div class="wall__col" data-depth="0.6">
           <img src="assets/shots/spend-light-sm.webp" alt="" loading="lazy" width="390" height="844">
@@ -447,25 +345,12 @@
     <div class="wrap finale">
       <h2 class="finale__title">Start today.<br><span class="dim">Day <span data-today-n>16</span> is as good as day one.</span></h2>
       <div class="hero__cta">
-        <a class="key" href="#" data-app-link>Open Pace <span aria-hidden="true">→</span></a>
+        <a class="key" href="https://pace-expense.vercel.app">Open Pace <span aria-hidden="true">→</span></a>
         <a class="ghost" href="https://github.com/MithunDu404/PaceExpense">Read the source</a>
       </div>
-      <p class="unit finale__hint">On your phone: open it, then Add to Home Screen. It installs as an app and works offline.</p>
+      <p class="finale__hint">Free. Add it to your home screen from the browser and it works offline.</p>
     </div>
   </div>
-</section>
-
-<!-- ───────────── Colophon ───────────── -->
-<section class="colophon wrap" aria-labelledby="colophon-title">
-  <h2 id="colophon-title" class="unit">Colophon</h2>
-  <dl class="colophon__list">
-    <div><dt>App</dt><dd>React 19, TypeScript (strict), Vite 7, TanStack Router and Query, Tailwind CSS v4, Zod</dd></div>
-    <div><dt>Data</dt><dd>Dexie on IndexedDB offline; Neon Postgres with row-level security and Neon Auth online</dd></div>
-    <div><dt>AI</dt><dd>OpenRouter and Google AI Studio on your own key; Deepgram or Gemini Live for voice; an MCP server for voice agents</dd></div>
-    <div><dt>Quality</dt><dd>Vitest on an in-memory Postgres (PGlite), Playwright end to end, lint and typecheck in CI</dd></div>
-    <div><dt>Type</dt><dd>IBM Plex Sans and IBM Plex Mono</dd></div>
-    <div><dt>This page</dt><dd>Plain HTML, CSS and JavaScript. No framework, no animation library. Screens are the real app on sample data.</dd></div>
-  </dl>
 </section>
 
 </main>
@@ -474,10 +359,13 @@
   <div class="ruler" aria-hidden="true" data-ruler></div>
   <div class="wrap foot__in">
     <a class="brand brand--big" href="#top"><span class="brand__mark" aria-hidden="true"></span>Pace</a>
-    <p class="foot__by">Designed and built by Mithun Dutta.</p>
+    <div class="foot__by">
+      <p>Designed and built by Mithun Dutta.</p>
+      <p>Built with React 19, TypeScript, Dexie and Neon. This page is plain HTML, CSS and JavaScript.</p>
+    </div>
     <nav class="foot__links" aria-label="Footer">
       <a href="https://github.com/MithunDu404/PaceExpense">GitHub</a>
-      <a href="#" data-app-link>Open the app</a>
+      <a href="https://pace-expense.vercel.app">Open the app</a>
       <a href="#top">Back to top</a>
     </nav>
   </div>

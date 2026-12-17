@@ -1,6 +1,3 @@
-// Where the "Open Pace" buttons go.
-const APP_URL = 'https://github.com/MithunDu404/PaceExpense';
-
 const root = document.documentElement;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const $ = (s, el = document) => el.querySelector(s);
@@ -22,10 +19,9 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();
 
-for (const a of $$('[data-app-link]')) a.href = APP_URL;
 
 /* Everything above the finale shows the sample month from the screenshots (16 Dec 2026), so every
-   figure agrees; the finale, the pay cycle and the footer ruler use the visitor's own date. */
+   figure agrees; the finale and the footer ruler use the visitor's own date. */
 const SAMPLE = { y: 2026, m: 11, n: 31, today: 16 };
 const now = new Date();
 const today = { y: now.getFullYear(), m: now.getMonth(), d: now.getDate(), n: daysIn(now.getFullYear(), now.getMonth()) };
@@ -68,7 +64,7 @@ function buildHorizon() {
     const label = $('.horizon__needle text', horizon) ?? el('text', { 'text-anchor': 'middle', class: 'horizon__label' }, $('.horizon__needle-arm', horizon));
     label.setAttribute('font-size', fontSize);
     label.setAttribute('y', -1112 - fontSize * 0.2);
-    label.textContent = `TODAY · ${SAMPLE.today}`;
+    label.textContent = `TODAY ${SAMPLE.today}`;
     $('.horizon__needle line', horizon).setAttribute('y1', -960);
     setNeedle(horizonState.current);
     $('.hero__stage').style.setProperty('--rim', `${(140 * scale).toFixed(1)}px`);
@@ -126,53 +122,32 @@ sweepNeedle();
     });
 }
 
-/* ───────── Nav and scroll-linked motion ─────────
-   Positions are measured once (and again when the page's size changes), so a scroll frame
-   reads only scrollY and writes only the custom properties that changed. */
+/* ───────── Nav state and the gauge scene ─────────
+   Parallax, the sunrise and the wall run on CSS scroll timelines. Here, positions are measured
+   only when the page's size changes, so a scroll frame reads scrollY and nothing else. */
 const nav = $('[data-nav]');
-const heroEl = $('.hero');
 const dawn = $('.dawn');
-const wall = $('[data-wall]');
-const tour = $('.tour');
-const tourProgress = $('[data-tour-bar]').parentElement;
+const scene = $('[data-count-scene]');
 for (const node of $$('[data-depth]')) node.style.setProperty('--d', node.dataset.depth);
 
-const geo = { vh: innerHeight, max: 1 };
-const written = new WeakMap();
-function put(node, prop, value) {
-    const props = written.get(node) ?? {};
-    if (props[prop] === value) return;
-    props[prop] = value;
-    written.set(node, props);
-    node.style.setProperty(prop, value);
-}
+const geo = { vh: innerHeight };
 function measure() {
     const y = scrollY;
     const box = node => { const r = node.getBoundingClientRect(); return { top: r.top + y, h: r.height }; };
     geo.vh = innerHeight;
-    geo.max = Math.max(1, root.scrollHeight - innerHeight);
-    geo.hero = box(heroEl);
     geo.dawn = box(dawn);
-    geo.wall = box(wall);
-    geo.tour = box(tour);
+    geo.scene = box(scene);
     frame();
 }
 let ticking = false;
 function frame() {
     ticking = false;
-    const y = scrollY, vh = geo.vh;
+    const y = scrollY;
     nav.classList.toggle('is-solid', y > 8 || nav.classList.contains('is-open'));
     const dawnTop = geo.dawn.top - y;
     nav.classList.toggle('is-dawn', dawnTop <= 64 && dawnTop + geo.dawn.h > 32);
-    put(nav, '--sp', clamp(y / geo.max, 0, 1).toFixed(4));
-    const near = (g, pad = 0) => g.top - y < vh + pad && g.top + g.h - y > -pad;
-    if (reduced.matches) put(dawn, '--p', '1');
-    else {
-        if (near(geo.hero)) put(heroEl, '--p', clamp((y - geo.hero.top) / (vh * 0.9), 0, 1).toFixed(4));
-        if (near(geo.dawn)) put(dawn, '--p', clamp((vh - dawnTop) / (vh * 0.85), 0, 1).toFixed(4));
-        if (near(geo.wall)) put(wall, '--p', clamp((vh - (geo.wall.top - y)) / (vh + geo.wall.h), 0, 1).toFixed(4));
-    }
-    if (near(geo.tour) && geo.tour.h > vh) put(tourProgress, '--tp', clamp((y - geo.tour.top) / (geo.tour.h - vh), 0, 1).toFixed(4));
+    const top = geo.scene.top - y;
+    if (top < geo.vh && top + geo.scene.h > 0) setGauge(clamp(-top / (geo.scene.h - geo.vh), 0, 1));
 }
 function onScroll() {
     if (ticking) return;
@@ -186,6 +161,41 @@ new ResizeObserver(() => {
     measureQueued = true;
     requestAnimationFrame(() => { measureQueued = false; measure(); });
 }).observe(document.body);
+
+/* ───────── One number: budget, minus spent, over the days left, is today ───────── */
+const BUDGET = 27500, SPENT = 13961, LEFT = BUDGET - SPENT, DAYS_LEFT = SAMPLE.n - SAMPLE.today + 1, TODAY = Math.round(LEFT / DAYS_LEFT);
+const gaugeFigure = $('[data-count-figure]');
+const gaugeState = {};
+function setVar(prop, value) {
+    if (gaugeState[prop] === value) return;
+    gaugeState[prop] = value;
+    scene.style.setProperty(prop, value);
+}
+{
+    const fs = SPENT / BUDGET, slice = (1 - fs) / DAYS_LEFT;
+    scene.style.setProperty('--fs', fs.toFixed(4));
+    scene.style.setProperty('--slice', slice.toFixed(4));
+    const g = $('[data-gauge-slices]');
+    for (let k = 1; k < DAYS_LEFT; k++) {
+        const a = Math.PI * (1 - (fs + k * slice));
+        const c = Math.cos(a), sn = Math.sin(a);
+        el('line', { x1: 168 * c, y1: -168 * sn, x2: 192 * c, y2: -192 * sn, style: `--i:${k - 1}` }, g);
+    }
+}
+function setGauge(q) {
+    const s1 = clamp((q - 0.1) / 0.26, 0, 1);
+    const s2 = clamp((q - 0.4) / 0.2, 0, 1);
+    const s3 = clamp((q - 0.64) / 0.2, 0, 1);
+    setVar('--spent', ((SPENT / BUDGET) * s1).toFixed(4));
+    setVar('--s2', s2.toFixed(3));
+    setVar('--s3', s3.toFixed(3));
+    const value = s3 > 0 ? LEFT - (LEFT - TODAY) * easeOut(s3) : BUDGET - SPENT * s1;
+    const text = money(Math.round(value));
+    if (gaugeFigure.textContent !== text) gaugeFigure.textContent = text;
+    const stage = String(q < 0.1 ? 0 : q < 0.4 ? 1 : q < 0.64 ? 2 : 3);
+    if (scene.dataset.stage !== stage) scene.dataset.stage = stage;
+}
+setGauge(0);
 measure();
 
 /* ───────── Section menu (phones and tablets) ───────── */
@@ -206,12 +216,6 @@ measure();
     addEventListener('pointerdown', e => { if (!menu.hidden && !nav.contains(e.target)) setOpen(false); });
 }
 
-/* ───────── Hero figures count up as their cards arrive ───────── */
-if (!reduced.matches) $$('[data-count]').forEach((node, i) => {
-    node.textContent = money(0);
-    setTimeout(() => rollTo(node, 0, +node.dataset.count, 900), 1050 + i * 150);
-});
-
 /* ───────── Things that play once when they come into view ───────── */
 const onSeen = new Map();
 const seen = new IntersectionObserver(entries => {
@@ -221,115 +225,7 @@ const seen = new IntersectionObserver(entries => {
         seen.unobserve(e.target);
     }
 }, { rootMargin: '0px 0px -8% 0px' });
-for (const node of $$('[data-split], .talk, .eyebrow, .ruler')) seen.observe(node);
-
-/* ───────── Tour: the phone stays pinned while five figures pass ───────── */
-const CALLOUTS = [
-    [
-        { x: 6, y: 218, side: 'l', label: 'Left to spend', text: 'What is left in this month\'s budgets.' },
-        { x: 6, y: 274, side: 'l', label: 'A day', text: 'Divided by the 16 days left, today included.' },
-        { x: 322, y: 276, side: 'r', label: 'Pace', text: 'Under an even month, so the dot is green.' },
-        { x: 372, y: 335, side: 'r', label: 'One note', text: 'Pace speaks up only past a threshold.' },
-    ],
-    [
-        { x: 201, y: 419, side: 'r', label: 'Today needle', text: 'The one orange line. Drag it to read any day.' },
-        { x: 280, y: 459, side: 'r', label: 'Even pace', text: 'The only dashed line in the app.' },
-        { x: 150, y: 509, side: 'l', label: 'Spent', text: 'Steps up with each entry inside a budget.' },
-        { x: 100, y: 545, side: 'l', label: 'One tick a day', text: 'Weeks get the long ticks.' },
-    ],
-    [
-        { x: 6, y: 343, side: 'l', label: 'Ledger', text: 'Budget, spent, left. Three figures, no tiles.' },
-        { x: 380, y: 438, side: 'r', label: 'Left', text: 'Each budget says what it has left.' },
-        { x: 210, y: 483, side: 'l', label: 'Today tick', text: 'Where an even month would be today.' },
-        { x: 360, y: 622, side: 'r', label: 'In words', text: 'Over pace is written, never painted red.' },
-    ],
-    [
-        { x: 6, y: 231, side: 'l', label: 'This week', text: 'Monday to today, every Monday.' },
-        { x: 354, y: 263, side: 'r', label: 'Same days', text: 'Against the same days last week, not a whole week.' },
-        { x: 300, y: 375, side: 'r', label: 'Kept', text: 'The share of income you kept.' },
-        { x: 140, y: 546, side: 'l', label: 'Ranked', text: 'Categories in order. No pie charts.' },
-    ],
-    [
-        { x: 305, y: 77, side: 'r', label: 'One tap', text: 'The eye hides every amount on every screen.' },
-        { x: 6, y: 223, side: 'l', label: 'Masked', text: 'Figures turn to dots and the layout stays put.' },
-        { x: 376, y: 399, side: 'r', label: 'Still readable', text: 'The shape of the month still shows.' },
-    ],
-];
-const stage = $('[data-tour-stage]');
-const lines = $('[data-callout-lines]');
-const labels = $('[data-callout-labels]');
-const steps = $$('[data-tour-list] li');
-let currentStep = -1;
-
-function drawCallouts(step) {
-    lines.replaceChildren();
-    labels.replaceChildren();
-    if (innerWidth < 960) return;
-    const sr = stage.getBoundingClientRect();
-    const glass = $('.phone__screen', stage);
-    const g = glass.getBoundingClientRect(), b = glass.clientLeft;
-    const screen = { left: g.left + b, top: g.top + b, width: g.width - 2 * b, height: g.height - 2 * b };
-    const phone = $('.phone', stage).getBoundingClientRect();
-    lines.setAttribute('viewBox', `0 0 ${sr.width} ${sr.height}`);
-    const side = Math.max(0, Math.min(phone.left - sr.left, sr.right - phone.right));
-    const width = Math.min(220, side - 46);
-    if (width < 120) return;
-    const placed = { l: [], r: [] };
-    const items = CALLOUTS[step].map(c => {
-        return { ...c, px: screen.left - sr.left + (c.x / 390) * screen.width, py: screen.top - sr.top + (c.y / 844) * screen.height };
-    }).sort((a, b) => a.py - b.py);
-    items.forEach((c, i) => {
-        const list = placed[c.side];
-        const prev = list.at(-1);
-        const ly = clamp(Math.max(c.py, prev ? prev + 86 : 0), 20, sr.height - 70);
-        list.push(ly);
-        const delay = 120 + i * 110;
-        const edge = c.side === 'l' ? phone.left - sr.left - 18 : phone.right - sr.left + 18;
-        const end = c.side === 'l' ? edge - 18 : edge + 18;
-        const path = el('path', { d: `M${c.px} ${c.py} L${edge} ${ly} L${end} ${ly}` }, lines);
-        path.style.setProperty('--len', path.getTotalLength().toFixed(1));
-        path.style.setProperty('--delay', `${delay}ms`);
-        el('circle', { cx: c.px, cy: c.py, r: 5, style: `--delay:${delay}ms` }, lines);
-        el('circle', { cx: c.px, cy: c.py, r: 2, class: 'core', style: `--delay:${delay}ms` }, lines);
-        const box = document.createElement('div');
-        box.className = `callout callout--${c.side}`;
-        box.style.cssText = `top:${ly - 9}px;width:${width}px;${c.side === 'l' ? `left:${end - width - 8}px` : `left:${end + 8}px`};--delay:${delay + 300}ms`;
-        box.innerHTML = `<span class="unit">${c.label}</span><span>${c.text}</span>`;
-        labels.appendChild(box);
-    });
-}
-function setStep(step) {
-    if (step === currentStep) return;
-    currentStep = step;
-    stage.dataset.step = String(step);
-    steps.forEach((li, i) => li.classList.toggle('is-on', i === step));
-    setTimeout(() => currentStep === step && drawCallouts(step), step === 1 ? 420 : 160);
-}
-const marks = new IntersectionObserver(entries => {
-    for (const e of entries) if (e.isIntersecting) setStep(+e.target.dataset.tourMark);
-}, { rootMargin: '-50% 0px -50% 0px' });
-for (const m of $$('[data-tour-mark]')) marks.observe(m);
-setStep(0);
-
-/* On phones the tour is a row of phones to swipe through instead of a pinned scroll. */
-{
-    const track = $('[data-reel-track]');
-    const slides = $$('.reel__slide', track);
-    const dots = $$('[data-reel-dots] button');
-    const show = i => {
-        slides.forEach((s, j) => s.classList.toggle('is-on', i === j));
-        dots.forEach((d, j) => d.setAttribute('aria-current', String(i === j)));
-    };
-    const io = new IntersectionObserver(entries => {
-        for (const e of entries) if (e.isIntersecting) show(slides.indexOf(e.target));
-    }, { root: track, threshold: 0.6 });
-    for (const s of slides) io.observe(s);
-    dots.forEach((d, i) => d.addEventListener('click', () => {
-        const s = slides[i];
-        track.scrollTo({ left: s.offsetLeft - (track.clientWidth - s.offsetWidth) / 2, behavior: reduced.matches ? 'auto' : 'smooth' });
-    }));
-    show(0);
-}
+for (const node of $$('[data-split], .ruler')) seen.observe(node);
 
 /* ───────── The dial: the sample December from the screenshots, drawn live ───────── */
 const SPENT_BY_DAY = { 1: 956, 2: 20, 3: 358, 4: 947, 5: 931, 6: 456, 7: 329, 9: 1132, 10: 2007, 11: 240, 12: 2893, 13: 372, 14: 200, 15: 1579, 16: 1541 };
@@ -383,10 +279,6 @@ function renderDialReadout() {
     verdict.classList.toggle('is-over', diff < 0);
     const when = day > SAMPLE.today ? ` by the ${day}${['st', 'nd', 'rd'][((day + 90) % 100 - 10) % 10 - 1] ?? 'th'}, if nothing else is spent` : '';
     verdict.innerHTML = `<span class="mark"></span><span class="amt">${money(Math.abs(diff))}</span> ${diff < 0 ? 'over pace' : 'under pace'}${when}`;
-    const left = budget - cum[SAMPLE.today];
-    const daysLeft = SAMPLE.n - SAMPLE.today + 1;
-    $('[data-dial-left]').textContent = money(left);
-    $('[data-dial-daily]').textContent = left > 0 ? money(Math.round(left / daysLeft)) : money(0);
     $('[data-dial-needle]').style.setProperty('--k', (day / SAMPLE.n).toFixed(4));
     $$('[data-dial-ticks] line').forEach((line, i) => line.classList.toggle('is-past', i + 1 <= day));
     revealTo(dial.x(Math.min(day, SAMPLE.today)));
@@ -649,7 +541,7 @@ function rollTo(node, from, to, dur = 700) {
     }
     const MODES = {
         async type(id) {
-            foot.textContent = 'Read on your phone by Pace\'s own parser · no model needed';
+            foot.textContent = 'Pace\'s own parser read this on the phone. No AI model was needed.';
             input.innerHTML = '<p class="typed"><span data-t></span><span class="caret"></span></p>';
             const t = $('[data-t]', input);
             const text = 'chai 40, auto 120 and groceries 840 yesterday';
@@ -665,7 +557,7 @@ function rollTo(node, from, to, dur = 700) {
                 tok.classList.add(`is-${tok.dataset.k}`);
                 if (!(await wait(90, id))) return;
             }
-            status.textContent = '3 entries · check, then save';
+            status.textContent = '3 entries to check';
             if (!(await addRows([
                 { cat: 'food', title: 'Chai', sub: 'Food & Dining · Yesterday', amount: 40 },
                 { cat: 'transport', title: 'Auto', sub: 'Transport · Yesterday', amount: 120 },
@@ -674,7 +566,7 @@ function rollTo(node, from, to, dur = 700) {
             return true;
         },
         async voice(id) {
-            foot.textContent = 'Your browser\'s speech recognition, or Deepgram or Gemini Live on your own key';
+            foot.textContent = 'Heard by your browser, or by Deepgram or Gemini on your own key.';
             const bars = Array.from({ length: 36 }, (_, i) => `<i style="--h:${20 + Math.round(Math.abs(Math.sin(i * 1.7) * 70 + Math.cos(i * 0.6) * 10))};--dl:${(i * 47) % 600}ms"></i>`).join('');
             input.innerHTML = `<div><p class="mic unit"><span class="dot"></span>Listening</p><div class="wave">${bars}</div><p class="voice-text" data-v></p></div>`;
             const v = $('[data-v]', input);
@@ -687,7 +579,7 @@ function rollTo(node, from, to, dur = 700) {
             $('.wave', input).classList.add('is-quiet');
             $('.mic', input).innerHTML = 'Heard';
             v.innerHTML = '<b>paid 1,200 for electricity and 649 for Netflix</b>';
-            status.textContent = '2 entries · check, then save';
+            status.textContent = '2 entries to check';
             if (!(await addRows([
                 { cat: 'bills', title: 'Electricity', sub: 'Bills & Utilities · Today', amount: 1200 },
                 { cat: 'fun', title: 'Netflix', sub: 'Entertainment · Today', amount: 649 },
@@ -695,7 +587,7 @@ function rollTo(node, from, to, dur = 700) {
             return true;
         },
         async photo(id) {
-            foot.textContent = 'The photo goes to the vision model you picked · on your own key';
+            foot.textContent = 'The photo goes to the vision model you picked, on your own key.';
             input.innerHTML = `<div class="receipt"><span class="scan"></span>
               <p class="c t" data-hit>CTR · MALLESHWARAM</p><p class="c">16-12-2026 · 09:12</p><hr>
               <p><span>2 × Benne masala dosa</span><span>180.00</span></p>
@@ -708,12 +600,12 @@ function rollTo(node, from, to, dur = 700) {
             $$('[data-hit]', input)[0].classList.add('hit');
             if (!(await wait(800, id))) return;
             $$('[data-hit]', input)[1].classList.add('hit');
-            status.textContent = '1 entry · total read from the bill';
+            status.textContent = '1 entry, the bill\'s total';
             if (!(await addRows([{ cat: 'food', title: 'CTR Malleshwaram', sub: 'Food & Dining · Today', amount: 240 }], id))) return;
             return true;
         },
         async csv(id) {
-            foot.textContent = 'Read in code · a model sees only the descriptions, with long numbers blanked';
+            foot.textContent = 'Read in code. A model sees only the descriptions, with long numbers blanked.';
             const lines = [
                 ['12/12', 'UPI/DR/434812765123/SWIGGY/YESB', '412.00'],
                 ['13/12', 'UPI/DR/434901238847/BESCOM/HDFC', '1,412.00'],
@@ -727,7 +619,7 @@ function rollTo(node, from, to, dur = 700) {
                 num.textContent = '•'.repeat(6) + num.textContent.slice(-2);
                 if (!(await wait(240, id))) return;
             }
-            status.textContent = '4 entries · categories from your history';
+            status.textContent = '4 entries, sorted by your history';
             const out = [
                 { cat: 'food', title: 'Swiggy', sub: 'Food & Dining · 12 Dec', amount: 412 },
                 { cat: 'bills', title: 'BESCOM', sub: 'Bills & Utilities · 13 Dec', amount: 1412 },
@@ -784,53 +676,6 @@ function rollTo(node, from, to, dur = 700) {
     moveInk(tabs[0]);
 }
 
-/* ───────── Ask Pace ───────── */
-{
-    const ANSWERS = [
-        {
-            q: 'Why is December higher than November?',
-            lead: 'It isn\'t. You\'re ₹478 under November.',
-            body: 'By day 16 you had spent <b class="amt">₹478 less</b> than at the same point in November. Entertainment is the one that grew.',
-            bars: [
-                ['Entertainment', 885, 'up'], ['Bills & Utilities', 338, 'up'], ['Transport', 311, 'up'],
-                ['Food & Dining', -530, 'down'], ['Shopping', -587, 'down'], ['Health & Medical', -607, 'down'],
-            ],
-            max: 885,
-        },
-        {
-            q: 'Can I afford a ₹3,000 dinner this weekend?',
-            lead: 'Yes, though Going out would end ₹696 over.',
-            body: 'You have <b class="amt">₹13,539</b> left for 16 days. After ₹3,000 that is <b class="amt">₹10,539</b>, about <b class="amt">₹659 a day</b>. Going out has ₹2,304 left this month.',
-            bars: [['A day now', 846, 'flat'], ['A day after', 659, 'flat']],
-            max: 846,
-        },
-        {
-            q: 'Where did food go this month?',
-            lead: '₹5,538 across 21 entries.',
-            body: 'That is <b class="amt">₹530 less</b> than the same days in November. Groceries are most of it; the largest single entry was today\'s <b class="amt">₹1,421</b> Blinkit order.',
-            bars: [['Groceries', 4026, 'flat'], ['Eating out', 942, 'flat'], ['Chai and coffee', 570, 'flat']],
-            max: 4026,
-        },
-    ];
-    const box = $('[data-ask-answer]');
-    const qs = $$('[data-ask-qs] .q');
-    function show(i) {
-        const a = ANSWERS[i];
-        qs.forEach((q, j) => q.classList.toggle('is-on', i === j));
-        box.innerHTML = `<div class="answer">
-          <p class="answer__q">${a.q}</p>
-          <p class="answer__lead">${a.lead.replace(/(₹[\d,]+)/g, '<span class="amt">$1</span>')}</p>
-          <p class="answer__body">${a.body}</p>
-          <div class="answer__bars">${a.bars.map(([name, v, kind], k) => `
-            <div class="bar"><span>${name}</span><span class="bar__track"><span class="bar__fill ${kind === 'up' ? 'is-up' : kind === 'down' ? 'is-down' : ''}" style="--w:${(Math.abs(v) / a.max) * 100};--delay:${200 + k * 70}ms"></span></span>
-            <span class="bar__val amt ${kind === 'up' ? 'is-up' : ''}">${kind === 'up' ? `${money(v)} more` : kind === 'down' ? `${money(v)} less` : money(v)}</span></div>`).join('')}</div>
-          <p class="answer__foot unit">Totals computed by Pace · words by the model</p>
-        </div>`;
-    }
-    qs.forEach((q, i) => q.addEventListener('click', () => show(i)));
-    show(0);
-}
-
 /* ───────── Hide amounts, page-wide ───────── */
 {
     const buttons = $$('[data-hide-toggle]');
@@ -875,38 +720,6 @@ function rollTo(node, from, to, dur = 700) {
     apply(root.dataset.theme === 'light' ? 'light' : 'dark');
 }
 
-/* ───────── Pay cycle ───────── */
-{
-    const range = $('[data-cycle-range]');
-    const val = $('[data-cycle-val]');
-    const period = $('[data-cycle-period]');
-    const strip = $('[data-cycle-strip]');
-    const fmt = d => `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-    const t = new Date(today.y, today.m, today.d);
-    function render() {
-        const s = +range.value;
-        setFill(range);
-        val.textContent = String(s);
-        const start = today.d >= s ? new Date(today.y, today.m, s) : new Date(today.y, today.m - 1, s);
-        const end = new Date(start.getFullYear(), start.getMonth() + 1, s - 1);
-        period.textContent = s === 1 ? `1 – ${end.getDate()} ${MONTHS[end.getMonth()]}` : `${fmt(start)} – ${fmt(end)}`;
-        const from = new Date(start.getFullYear(), start.getMonth(), start.getDate() - 8);
-        const total = Math.round((end - start) / 864e5) + 17;
-        strip.style.setProperty('--n', total);
-        while (strip.children.length < total) strip.appendChild(document.createElement('i'));
-        while (strip.children.length > total) strip.lastElementChild.remove();
-        [...strip.children].forEach((tick, i) => {
-            const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i);
-            tick.className = [
-                d >= start && d <= end && 'is-in', d.getDate() === 1 && 'is-month',
-                +d === +start && 'is-start', +d === +t && 'is-today',
-            ].filter(Boolean).join(' ');
-        });
-    }
-    range.addEventListener('input', render);
-    render();
-}
-
 /* ───────── Footer ruler ───────── */
 {
     const ruler = $('[data-ruler]');
@@ -921,36 +734,17 @@ function rollTo(node, from, to, dur = 700) {
     }
 }
 
-/* ───────── Voice agent: the reply arrives word by word ───────── */
+/* ───────── Privacy line: words light up as it crosses the screen ───────── */
 {
-    const talk = $('.talk');
-    const line = $('[data-stream]', talk);
-    const card = $('.talk__card', talk);
-    for (const n of [...line.childNodes]) {
-        if (n.nodeType === Node.ELEMENT_NODE && n.classList.contains('unit')) continue;
-        if (n.nodeType === Node.TEXT_NODE) {
-            const frag = document.createDocumentFragment();
-            for (const tok of n.textContent.split(/(\s+)/)) {
-                if (!tok) continue;
-                if (/^\s+$/.test(tok)) { frag.append(tok); continue; }
-                const w = document.createElement('span');
-                w.className = 'w';
-                w.textContent = tok;
-                frag.append(w);
-            }
-            n.replaceWith(frag);
-        } else {
-            const w = document.createElement('span');
-            w.className = 'w';
-            n.replaceWith(w);
-            w.append(n);
-        }
-    }
-    onSeen.set(talk, () => {
-        const words = $$('.w', line);
-        const gap = reduced.matches ? 0 : 42;
-        words.forEach((w, i) => setTimeout(() => w.classList.add('is-on'), 380 + i * gap));
-        setTimeout(() => card.classList.add('is-saved'), 380 + words.length * gap + 120);
+    const say = $('[data-say]');
+    const words = say.textContent.trim().split(/\s+/);
+    say.textContent = '';
+    words.forEach((word, i) => {
+        const w = document.createElement('span');
+        w.className = 'w';
+        w.style.setProperty('--i', i);
+        w.textContent = word;
+        say.append(w, i < words.length - 1 ? ' ' : '');
     });
 }
 
@@ -970,7 +764,6 @@ addEventListener('resize', () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
         buildHorizon();
-        if (currentStep >= 0) drawCallouts(currentStep);
         measure();
     }, 120);
 });
