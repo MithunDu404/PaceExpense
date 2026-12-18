@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { RouterProvider } from '@tanstack/react-router';
 import { WifiOff } from 'lucide-react';
 import { AuthProvider, useAuth } from '@/shared/context/AuthContext';
@@ -10,7 +11,11 @@ import { UpdatePrompt } from '@/app/UpdatePrompt';
 import { InstallPrompt } from '@/app/InstallPrompt';
 import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
+import { agentAccess } from '@/shared/data/db';
+import { AUTHORIZE_PATH } from '@/shared/lib/agentSignIn';
 import brandIcon from '@/assets/icon.png';
+
+const AgentSignInPage = lazy(() => import('@/features/agent-sign-in/AgentSignInPage').then(m => ({ default: m.AgentSignInPage })));
 
 function AppContent() {
   const { user, isLoading, isOffline, retry } = useAuth();
@@ -43,6 +48,10 @@ function AppContent() {
   // Not logged in — show auth page
   if (!user) {
     return <AuthPage />;
+  }
+
+  if (agentAccess && window.location.pathname === AUTHORIZE_PATH) {
+    return <Suspense><AgentSignInPage agent={agentAccess} /></Suspense>;
   }
 
   return (

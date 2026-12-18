@@ -1,11 +1,13 @@
 // The whole voice agent path except Neon itself: MCP requests over HTTP → the
 // server → the real db/schema.sql on an in-memory Postgres.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { test } from 'vitest';
 import { agent } from '@/agent';
 import { createHandler, type Rpc } from './mcp.ts';
+import { createOAuth } from './oauth.ts';
 
 // Monday 14 December 2026, 01:30 in India: still the 13th in UTC.
 const NOW = new Date('2026-12-13T20:00:00Z');
@@ -104,7 +106,7 @@ async function setup() {
       await tx.exec(`set local role authenticated; set local "request.jwt.claim.sub" = '${ME}'`);
       return (await tx.query<T>(sql, params)).rows;
     });
-  return { db, send, read, ask, call, refusal, idOf, asMe, rpcCalls: () => calls, settled: () => Promise.all(reading) };
+  return { db, rpc, send, read, ask, call, refusal, idOf, asMe, rpcCalls: () => calls, settled: () => Promise.all(reading) };
 }
 
 test('connects, lists its tools, and refuses a wrong or missing key', async () => {
@@ -453,4 +455,112 @@ test('the app reads its own data in one request, and nobody else’s', async () 
   const [{ theirs }] = await asMe<{ theirs: { transactions: { id: string[] } } }>(`select user_data('${OTHER}') as theirs`);
   assert.deepEqual(theirs.transactions.id, []);
   await assert.rejects(asMe('update data_revisions set revision = 0'), /permission denied/);
+});
+
+// ─── Signing in (OAuth), as Gemini does it ─────────────────────────────────
+const BACK = 'https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1-x_test';
+const VERIFIER = 'v'.repeat(43);
+const hex = (text: string) => createHash('sha256').update(text).digest('hex');
+
+async function signingIn() {
+  const pace = await setup();
+  const oauth = createOAuth(pace.rpc);
+  const at = (path: string, init?: RequestInit) => oauth(new Request(`https://x.test/api/oauth?path=${path}`, init));
+  const register = (body: unknown) => at('register', { method: 'POST', body: JSON.stringify(body) });
+  const post = (path: string, form: Record<string, string>, headers: Record<string, string> = {}) =>
+    at(path, { method: 'POST', body: new URLSearchParams(form), headers });
+  /** What the approval page writes when the user taps Allow. */
+  const approve = (code: string, client: string, showIncome = true) => pace.asMe(
+    `insert into agent_codes (code_hash, name, client_id, redirect_uri, challenge, show_income, timezone) values ($1, 'Gemini', $2, $3, $4, $5, 'Asia/Kolkata')`,
+    [hex(code), client, BACK, createHash('sha256').update(VERIFIER).digest('base64url'), showIncome],
+  );
+  const swap = (code: string, client: string, change: Record<string, string> = {}) =>
+    post('token', { grant_type: 'authorization_code', code, client_id: client, redirect_uri: BACK, code_verifier: VERIFIER, ...change });
+  return { ...pace, at, register, post, approve, swap };
+}
+
+test('sign-in: from the bare address to a working key, and out again', async () => {
+  const { send, at, register, post, approve, swap, asMe } = await signingIn();
+  const bare = await send('initialize', {}, {});
+  assert.equal(bare.status, 401);
+  assert.equal(bare.headers.get('www-authenticate'), 'Bearer resource_metadata="https://x.test/.well-known/oauth-protected-resource/api/mcp"');
+  const resource = await (await at('oauth-protected-resource')).json();
+  assert.deepEqual([resource.resource, resource.authorization_servers], ['https://x.test/api/mcp', ['https://x.test']]);
+  const server = await (await at('oauth-authorization-server')).json();
+  assert.equal(server.issuer, 'https://x.test');
+  assert.equal(server.registration_endpoint, 'https://x.test/api/oauth/register');
+
+  const made = await register({ client_name: 'Gemini', redirect_uris: [BACK], token_endpoint_auth_method: 'none' });
+  assert.equal(made.status, 201);
+  const { client_id } = await made.json();
+  await approve('code-1', client_id, false);
+  const res = await swap('code-1', client_id);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  const { access_token, refresh_token, token_type } = await res.json();
+  assert.equal(token_type, 'Bearer');
+
+  const as = { authorization: `Bearer ${access_token}` };
+  const overview = await (await send('tools/call', { name: 'get_overview', arguments: {} }, as)).text();
+  assert.match(overview, /income: hidden by the user/);
+  assert.equal((await (await post('token', { grant_type: 'refresh_token', refresh_token, client_id })).json()).access_token, access_token);
+
+  assert.equal((await post('revoke', { token: access_token })).status, 200);
+  assert.equal((await send('tools/call', { name: 'get_overview', arguments: {} }, as)).status, 401);
+  assert.equal((await post('token', { grant_type: 'refresh_token', refresh_token, client_id })).status, 400);
+  assert.equal((await asMe('select 1 from agent_keys')).length, 1, 'the other key stays');
+});
+
+test('sign-in: a client with a secret must show it, either way it may send it', async () => {
+  const { register, post, approve, swap } = await signingIn();
+  const { client_id: id, client_secret: secret } = await (await register({ redirect_uris: [BACK] })).json();
+  await approve('a', id);
+  assert.equal((await swap('a', id)).status, 401);
+  assert.equal((await swap('a', id, { client_secret: 'wrong' })).status, 401);
+  assert.equal((await swap('a', id, { client_secret: secret })).status, 200);
+  await approve('b', id);
+  const form = { grant_type: 'authorization_code', code: 'b', redirect_uri: BACK, code_verifier: VERIFIER };
+  assert.equal((await post('token', form, { authorization: `Basic ${btoa(`${id}:${secret}`)}` })).status, 200);
+});
+
+test('sign-in: an approval works once, soon, and only for whoever asked', async () => {
+  const { db, rpc, register, approve, swap, asMe } = await signingIn();
+  const refused = async (res: Response) => assert.deepEqual([res.status, (await res.json()).error], [400, 'invalid_grant']);
+  await approve('once', 'me');
+  assert.equal((await swap('once', 'me')).status, 200);
+  await refused(await swap('once', 'me'));
+  await refused(await swap('never made', 'me'));
+
+  const changes: Record<string, string>[] = [{ code_verifier: 'w'.repeat(43) }, { redirect_uri: `${BACK}2` }, { client_id: 'other' }];
+  for (const [i, change] of changes.entries()) {
+    await approve(`wrong-${i}`, 'me');
+    await refused(await swap(`wrong-${i}`, 'me', change));
+    await refused(await swap(`wrong-${i}`, 'me'));
+  }
+  await approve('late', 'me');
+  await db.exec(`update agent_codes set expires_at = now() - interval '1 second'`);
+  await refused(await swap('late', 'me'));
+
+  await approve('direct', 'me');
+  assert.equal(await rpc('agent_exchange', { p_code: 'direct', p_client_id: 'me', p_redirect_uri: BACK, p_verifier: null }), null);
+  assert.equal((await asMe('select 1 from agent_keys')).length, 2);
+  await assert.rejects(asMe(`insert into agent_codes (code_hash, user_id, name, client_id, redirect_uri, challenge, show_income, timezone) values ('x', '${OTHER}', 'x', 'x', 'x', 'x', true, 'UTC')`), /row-level security/);
+
+  assert.equal((await register({ redirect_uris: ['https://evil.test/back'] })).status, 400);
+  assert.equal((await register('nonsense')).status, 400);
+});
+
+test('the script for a live database makes what schema.sql has', async () => {
+  const schema = SCHEMA.replaceAll('\r\n', '\n');
+  const script = fs.readFileSync(new URL('../db/2026-12-agent-sign-in.sql', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  for (const part of script.match(/^create (?:table|function)[\s\S]*?(?:^\);|^\$\$;)$/gm)!) assert.ok(schema.includes(part), part.slice(0, 60));
+
+  const { db, approve, swap } = await signingIn();
+  await db.exec('drop table agent_codes; drop function agent_exchange; drop function agent_sign_out;');
+  await db.exec(script);
+  await approve('after', 'me');
+  assert.equal((await swap('after', 'me')).status, 200);
+  await assert.rejects(db.transaction(async (tx) => {
+    await tx.exec('set local role anonymous');
+    await tx.query('select * from agent_codes');
+  }), /permission denied/);
 });

@@ -1,4 +1,5 @@
 import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
+import type { SignInRequest } from '@/shared/lib/agentSignIn';
 
 export const DEFAULT_CATEGORIES: Omit<Category, 'id'>[] = [
     { name: 'Food & Dining', icon: 'food', color: '#f97316', type: 'expense' },
@@ -74,6 +75,8 @@ export interface AgentAccess {
     listKeys(): Promise<AgentKey[]>;
     /** Returns the key itself, which is never shown again: only its hash is stored. */
     createKey(name: string): Promise<string>;
+    /** Lets an agent that signs in have a key. Returns the code it swaps for one. */
+    approve(name: string, request: SignInRequest, showIncome: boolean): Promise<string>;
     setShowIncome(id: string, showIncome: boolean): Promise<void>;
     removeKey(id: string): Promise<void>;
     listChanges(): Promise<AgentChange[]>;

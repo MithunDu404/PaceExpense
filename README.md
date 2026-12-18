@@ -291,6 +291,10 @@ First [put the app online](#put-it-online). Then:
 2. In Claude on the web, under Connectors, add a custom connector. Paste the server address from Settings, choose API key, send it as `x-api-key`, and paste the key. The connector then shows up in the phone app too.
 3. Open the connector's tool permissions and set the tools you trust to "Always allow", at least the ones that read and "Add spending or income". Otherwise Claude asks before each use, which gets in the way by voice.
 
+**Gemini** needs no key. In its settings, under Connected Apps, add a custom app and paste the server address. Leave Client ID and Client secret empty. Pace opens and asks whether to let Gemini in, and whether it can see income. It then shows up beside your keys in Settings, where you can remove it.
+
+An older database needs `db/2026-12-agent-sign-in.sql` run once first.
+
 Try: "How am I doing this month?", "I spent 200 on an auto and 450 on lunch", "Undo that", "Set a 3,000 budget for transport".
 
 ### What it can and can't do

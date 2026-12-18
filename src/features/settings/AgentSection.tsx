@@ -93,7 +93,7 @@ export function AgentSection({ agent }: { agent: AgentAccess }) {
     return (
         <div className="space-y-6">
             <div className="space-y-3">
-                <CopyField id="agent-url" label="Server address" value={agent.url} hint="Add this in your voice agent as an MCP server or custom connector." />
+                <CopyField id="agent-url" label="Server address" value={agent.url} hint="Add this in your voice agent as an MCP server or custom connector. Gemini needs only this: it asks you to sign in." />
                 {keys.data && keys.data.length > 0 && (
                     <ul className="divide-y divide-line border-y border-line">
                         {keys.data.map(k => (

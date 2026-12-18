@@ -44,7 +44,7 @@ for `src/`.
 - `src/shared/`: `ui/` primitives, `context/` providers, `data/` data layer, `lib/` (money,
   budgets, currency, session, neon), `hooks/`, `ai/`, `types/`.
 - `src/agent/`, `server/`, `api/`: the voice agent's tools, its MCP server with the way to Neon's sign-in, and the Vercel functions that serve them.
-- `db/schema.sql`: the whole online database. `vercel.json`: hosting, and the forwarding to Neon.
+- `db/schema.sql`: the whole online database (the dated scripts beside it bring a live one up to it). `vercel.json`: hosting, and the forwarding to Neon.
 - The **offline build is the default** (single user, data in IndexedDB, no backend; the
   owner runs it that way for now). Build-mode aliases `@data-impl`, `@auth-impl`
   (vite.config.ts and tsconfig.app.json) swap Neon for Dexie / local auth in
@@ -267,6 +267,10 @@ An outside agent (Claude's voice mode, or any MCP client) runs Pace through one 
 - `agent_commit` applies everything or nothing and logs each row before and after in `agent_changes`;
   `undo_agent_change` restores only the fields that change touched and refuses if they were edited since.
   Give a commit a `fingerprint` only when running it twice would count something twice.
+- Gemini takes no key, only OAuth. `server/oauth.ts` (`api/oauth.js`, with the `/.well-known/oauth-*` rewrites) tells it where to sign in;
+  `/authorize` (`features/agent-sign-in`, rendered by `App` outside the router) asks the user and saves a five-minute code in `agent_codes`;
+  `agent_exchange` swaps that code, checked with PKCE, for an ordinary agent key, which is also its own refresh token. No secret and no client
+  is stored. `isGemini` (`shared/lib/agentSignIn.ts`) is the only list of who may ask: a code goes to that address, so keep it exact.
 - Keys are made in Settings (`AgentSection`, through the data layer's `agentAccess`, null offline); only a
   SHA-256 is stored. `show_income` off must hide income from every reply: check `ctx.incomeHidden`, and use
   `ctx.allTransactions` only for checks.

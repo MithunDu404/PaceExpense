@@ -2,6 +2,7 @@
 // src/agent. No AI runs here. Between calls it keeps the data it last read,
 // and asks the database only whether that is still current.
 import { createMcpHandler, McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server';
+import { challenge } from './oauth.ts';
 import type { Agent, CommitResult, Json, Snapshot, Store, UndoResult, UserData } from '@/agent/contract';
 
 /** Calls one SQL function in db/schema.sql. */
@@ -37,10 +38,10 @@ function keyFrom(req: Request): string | null {
   return bearer ?? req.headers.get('x-api-key')?.trim() ?? null;
 }
 
-const unauthorized = () =>
+const unauthorized = (req: Request) =>
   Response.json(
     { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Missing or unknown agent key. Make one in Pace: Settings, Voice agent.' } },
-    { status: 401 },
+    { status: 401, headers: { 'www-authenticate': challenge(req) } },
   );
 
 export function createHandler(agent: Agent, rpc: Rpc, { now = () => new Date(), later = () => {} }: HandlerOptions = {}) {
@@ -112,19 +113,19 @@ export function createHandler(agent: Agent, rpc: Rpc, { now = () => new Date(), 
 
   return async (req: Request): Promise<Response> => {
     const key = keyFrom(req);
-    if (!key) return unauthorized();
+    if (!key) return unauthorized(req);
 
     // A tool needs the data anyway, and reading it checks the key in the same trip.
     if (req.method === 'POST' && (await req.clone().text()).includes('"tools/call"')) {
       const first = snapshot(key);
       // A failed read is not a wrong key: the tool meets the same failure and says so.
       const known = await first.then((s) => s !== null, () => true);
-      return known ? serve(storeFor(key, first), req) : unauthorized();
+      return known ? serve(storeFor(key, first), req) : unauthorized(req);
     }
 
     // The rest only describes the tools, so a key seen before needs no new check.
     if (!kept.has(key)) {
-      if ((await rpc('agent_key_valid', { p_key: key })) !== true) return unauthorized();
+      if ((await rpc('agent_key_valid', { p_key: key })) !== true) return unauthorized(req);
       warm(key);
     }
     return serve(storeFor(key, null), req);

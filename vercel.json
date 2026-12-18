@@ -6,8 +6,12 @@
   "regions": ["sin1"],
   "rewrites": [
     { "source": "/api/auth/(.*)", "destination": "/api/auth?path=$1" },
+    { "source": "/api/oauth/(.*)", "destination": "/api/oauth?path=$1" },
+    { "source": "/.well-known/oauth-protected-resource", "destination": "/api/oauth?path=oauth-protected-resource" },
+    { "source": "/.well-known/oauth-protected-resource/api/mcp", "destination": "/api/oauth?path=oauth-protected-resource" },
+    { "source": "/.well-known/oauth-authorization-server", "destination": "/api/oauth?path=oauth-authorization-server" },
     { "source": "/api/data/:path*", "destination": "https://ep-lingering-glitter-biuqzbw5.apirest.c-5.ap-southeast-1.aws.neon.tech/neondb/rest/v1/:path*" },
-    { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|\\.well-known/).*)", "destination": "/index.html" }
   ],
   "headers": [
     {

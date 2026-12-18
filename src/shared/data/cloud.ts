@@ -238,6 +238,9 @@ async function sha256(text: string): Promise<string> {
     return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+const randomHex = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 interface KeyRow { id: string; name: string; show_income: boolean; created_at: string; last_used_at: string | null }
 interface ChangeRow { id: string; agent: string; summary: string; created_at: string; undone_at: string | null }
 
@@ -250,12 +253,19 @@ export const agentAccess: AgentAccess | null = {
     },
 
     async createKey(name) {
-        const secret = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
-        const key = `pace_${secret}`;
+        const key = `pace_${randomHex()}`;
         await run('Creating the key', save('agent_keys', {
-            name, key_hash: await sha256(key), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            name, key_hash: await sha256(key), timezone: timezone(),
         }));
         return key;
+    },
+
+    async approve(name, { clientId, redirectUri, challenge }, showIncome) {
+        const code = randomHex();
+        await run('Allowing access', save('agent_codes', {
+            name, code_hash: await sha256(code), client_id: clientId, redirect_uri: redirectUri, challenge, show_income: showIncome, timezone: timezone(),
+        }));
+        return code;
     },
 
     async setShowIncome(id, showIncome) {
