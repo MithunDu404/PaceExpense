@@ -1,239 +1,115 @@
-# PaceExpense
+# Pace
 
-PaceExpense is a personal finance application for tracking income, expenses, budgets, categories, and savings goals in one place. It is built with React, TypeScript, Vite, Tailwind CSS, and Neon, with a responsive UI that works across desktop and mobile.
+**A calm expense tracker for one person's month.** Pace divides what is left of your budget by the days left, so you always know what today can take. Logging a spend takes three taps, and by default everything stays on your phone.
 
-The app is designed to answer a simple question: where is your money going, and how can you control it better? It gives you a dashboard view of your finances, detailed transaction tools, visual analytics, budget tracking, goal planning, and secure authentication.
+**App:** [pace-expense.vercel.app](https://pace-expense.vercel.app) · **Landing page:** [`landing/`](landing) · **Design contract:** [`DESIGN.md`](DESIGN.md)
 
-![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white) ![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white) ![Neon](https://img.shields.io/badge/Neon-Postgres-00E599) ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-38BDF8?logo=tailwindcss&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white) ![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white) ![Neon](https://img.shields.io/badge/Neon-Postgres-00E599) ![PWA](https://img.shields.io/badge/PWA-offline-5A0FC8) ![License](https://img.shields.io/badge/license-MIT-blue)
 
----
+<p align="center">
+  <img src="landing/assets/shots/desk-home-dark.webp" alt="Pace on a desktop: Home with the pace dial, budgets and recent entries" width="880">
+</p>
 
-## What the app does
+<p align="center">
+  <img src="landing/assets/shots/home-dark.webp" alt="Home on a phone: ₹13,539 left, ₹846 a day for 16 days" width="190">
+  <img src="landing/assets/shots/add-dark-sm.webp" alt="The Add sheet: amount keypad and frequent categories" width="190">
+  <img src="landing/assets/shots/insights-light.webp" alt="Insights: this month against the same days last month" width="190">
+  <img src="landing/assets/shots/plan-dark.webp" alt="Plan: budgets with their pace" width="190">
+</p>
 
-PaceExpense is not just a list of transactions. It is a small finance system with a complete workflow:
-
-1. Sign in or create an account with email and password.
-2. Add income and expense transactions.
-3. Organize transactions with categories.
-4. Create monthly or custom-range budgets.
-5. Track savings goals and manually contribute toward them.
-6. View analytics and trends to understand spending patterns.
-7. Lock income visibility with a PIN if needed for privacy.
-
-By default the app is offline: your data stays in this browser and there is no account. The online version keeps it in a Neon database, tied to your account, so the phone, the laptop and a voice agent share it.
+<sub>Screens are the real app on seeded sample data, captured with [`landing/tools/capture.mjs`](landing/tools/capture.mjs).</sub>
 
 ---
 
-## Main features
+## What it does
 
-### Dashboard
+- **One number for today.** Home shows what is left of this month's budgets and what that means per day. The pace dial draws the month as one tick per day, your spending as a stepped trace against an even-pace line, and an orange needle on today. Drag it to see where you stood on any day.
+- **Three taps to log.** The Add sheet opens on a keypad: amount, category, save. It suggests your most-used categories, repeats ones you log often ("Filter coffee · ₹60"), remembers a category from the description, and warns when the same amount is already logged that day or a spend is far above what that category usually takes.
+- **Tell Pace.** Type "chai 40, auto 120 and groceries 840 yesterday", say it, photograph a bill or drop in a bank statement (CSV). Pace's own parser reads typed text first and asks an AI model only when it isn't sure. You check every entry before it's saved.
+- **Ask Pace.** Ask about your spending or tell it to change things. The app computes the totals and hands the model exact figures, so it never does the maths. Changes come back as cards; nothing is written until you tap Apply, and each one can be undone.
+- **Plan.** Monthly or date-range budgets over any set of categories, and savings goals. The budgeting month can start on payday (say the 25th) instead of the 1st.
+- **Insights.** This month against the same days last month, category ranks, a Monday check-in on last week, and notes that only speak when something crosses a threshold.
+- **Private by default.** The default build works offline with no account and no bank login. AI runs on your own keys (OpenRouter, Google AI Studio, Deepgram), called straight from your browser. Income can be locked behind a PIN, and one tap hides every amount on screen.
+- **Hard to lose.** It reminds you to back up, can keep a backup file up to date on its own (desktop Chrome and Edge), takes a snapshot every day and before every restore or import, and undoes a restore with one tap.
+- **A voice agent.** Claude or Gemini can read and change your data by voice through Pace's own MCP server, with undo and confirmations for big deletions.
+- **An installable app** (PWA) with dark and light themes, built from a small design system with WCAG AA colour pairs.
 
-The dashboard is the landing page after login. It summarizes:
+## Two builds from one codebase
 
-- Monthly income
-- Monthly expenses
-- Net balance
-- Savings rate
-- Recent transactions
-- Income vs expense charts
-- Category spending breakdown
+| | Offline (default) | Online |
+|---|---|---|
+| Data | IndexedDB in this browser (Dexie) | Neon Postgres, per account |
+| Account | none | email and password (Neon Auth) |
+| Backend | none: a static site | Neon's Data API, plus Vercel functions for sign-in and the voice agent |
+| Build | `npm run build` → `dist/` | `npm run build:cloud` → `dist-cloud/` (what Vercel deploys) |
 
-It is built to give a quick financial snapshot without making you dig through multiple pages.
+Both builds share every screen. The data layer is one interface with two implementations, swapped at build time through Vite aliases (`@data-impl`, `@auth-impl`).
 
-### Transactions
+## Engineering notes
 
-The transactions area is where you add and manage your financial activity. You can:
-
-- Create income or expense entries
-- Edit existing transactions
-- Delete entries you no longer need
-- Filter and review your history
-- Attach categories and budgets where relevant
-
-This is the core data-entry surface of the app.
-
-### AI with your own keys
-
-Optional. Add an [OpenRouter](https://openrouter.ai/keys) key in Settings (free models work) and you can:
-
-- Say, type or paste what you spent, photograph a bill, or import a bank statement (CSV)
-- Ask Pace questions, have it plan your month, or tell it to add and change things; nothing is saved until you tap Apply
-- Tidy up duplicates and bank-style names
-
-A Deepgram key is optional, for sharper voice input. Keys stay in your browser, and each feature sends only what it needs to the service you chose.
-
-### Categories
-
-Categories help organize your transactions into meaningful groups such as food, rent, travel, and salary. The app supports custom categories for both income and expenses, so the financial breakdown stays personal to your usage.
-
-### Budgets
-
-Budgets help you control spending in a structured way. PaceExpense supports:
-
-- Monthly budgets
-- Custom date-range budgets
-- Category-based allocation
-- Progress tracking against each budget
-- Budget summaries for the current view
-
-This makes it easier to see whether a category is under control or trending over budget.
-
-### Analytics
-
-Analytics provides charts and breakdowns so you can see patterns over time. This includes:
-
-- Income versus expenses across months
-- Category-wise spending distribution
-- Trend-based financial summaries
-
-The goal is to move beyond raw transaction lists and toward actual insight.
-
-### Savings Goals
-
-Goals let you save toward targets such as an emergency fund, trip, gadget, or any personal milestone. You can:
-
-- Create a goal with a target amount and deadline
-- Contribute money manually over time
-- Mark a goal complete
-- Track active, completed, and expired goals
-- See progress and completion status at a glance
-
-### Authentication
-
-The online version signs in with email and password through Neon Auth:
-
-- Sign up, confirmed with a code by email if you turn that on in Neon
-- Sign in and sign out, per device
-- Password reset with a code by email
-- Change password in Settings
-
-### Income privacy lock
-
-The app includes an income lock feature with PIN protection. This is useful if you want to hide income values on shared screens while still keeping expense data visible.
-
----
-
-## User experience
-
-The UI is intentionally responsive and polished:
-
-- A branded login page with the full logo
-- A compact app icon in the shell and browser tab
-- Glass-style cards and panels
-- Mobile navigation with a bottom tab bar
-- Desktop sidebar navigation
-- Animated feedback for loading and state changes
-
-The experience is optimized for both desktop review and mobile day-to-day use.
-
----
+- **Money is counted in whole cents.** Amounts are `numeric(14,2)` in Postgres and summed as integers on the client (`src/shared/lib/money.ts`), so totals never drift.
+- **No Neon client library.** The app talks PostgREST to Neon's Data API, and Row Level Security does the access control. Lists are read through one SQL function that returns a single JSON value, which avoids PostgREST's 1,000-row cap. A per-user revision number means coming back to the tab is one tiny request when nothing changed.
+- **The server holds no database password.** The voice agent's server calls SQL functions as Neon's `anonymous` role; each one checks the agent key itself. A write applies fully or not at all and logs every row before and after, which is what powers undo.
+- **Changes are all-or-nothing.** Restoring a backup, importing a statement or deleting a category and moving its entries is one data-layer call, in one transaction.
+- **Fast with years of entries.** Nothing parses dates or builds formatters once per entry; long lists defer their work while you type; the sheets that need Zod or the AI code load only when opened.
+- **Tested end to end.** 225 Vitest tests cover the money maths, budgets, the parser, backups and the voice agent's server, which runs against `db/schema.sql` on an in-memory Postgres (PGlite). Playwright drives the offline build, including the ways data could be lost. GitHub Actions runs lint, typecheck, both test suites and both builds on every push to `main` and every pull request.
 
 ## Tech stack
 
 | Layer | Technology |
 |---|---|
 | Language | TypeScript (strict) everywhere: app, server, tests |
-| UI | React 19, Tailwind CSS v4 (token design system), Lucide icons |
-| Build | Vite 7 |
-| Routing | TanStack Router (type-safe, path-based, lazy routes) |
-| Server state | TanStack Query |
-| Validation | Zod (AI responses) |
-| Database | Neon Postgres with Row Level Security, read and written through Neon's Data API |
-| Auth | Neon Auth (Better Auth) |
-| AI | OpenRouter and Deepgram from the browser with your own keys |
-| Offline variant | Dexie (IndexedDB) + vite-plugin-pwa |
-| Tests | Vitest (unit), Playwright (end-to-end) |
-| CI | GitHub Actions |
-| Hosting | Vercel (app and the voice agent's server), Neon (database and sign-in) |
-
----
+| UI | React 19, Tailwind CSS v4 on design tokens, Lucide icons |
+| Build | Vite 7, vite-plugin-pwa |
+| Routing and data | TanStack Router (path-based, lazy pages), TanStack Query |
+| Validation | Zod |
+| Offline storage | Dexie (IndexedDB) |
+| Database and auth | Neon Postgres with Row Level Security, Neon Data API, Neon Auth (Better Auth) |
+| AI | OpenRouter, Google AI Studio (Gemini, including Live voice), Deepgram; all on the user's own keys |
+| Voice agent | MCP server on a Vercel function |
+| Tests and CI | Vitest, PGlite, Playwright, GitHub Actions |
 
 ## Project structure
 
 ```
 src/
-├── app/              # App shell: router, layout, nav, toasts, PWA prompts
-├── features/         # One folder per feature, holding its pages, components and logic
-│   ├── analytics/  assistant/  auth/  capture/  categories/
-│   ├── dashboard/  plans/ (budgets, goals)  settings/  transactions/
+├── app/              # Shell: routes, layout, navigation, toasts, PWA prompts
+├── features/         # One folder per feature: pages, components, logic
+│   ├── dashboard/  transactions/  capture/  plans/  analytics/
+│   ├── assistant/  categories/  settings/  auth/  agent-sign-in/
 ├── shared/
-│   ├── ui/           # Design-system primitives (Card, Button, Money, Sheet, …)
-│   ├── context/      # Auth, app data and theme providers
-│   ├── data/         # Data layer: Neon (online) and Dexie (offline) implementations
-│   ├── lib/          # money, budgets, currency, sign-in and data requests, utilities
-│   ├── hooks/        # Derived-data hooks
-│   ├── ai/           # OpenRouter client and settings
-│   └── types/        # Domain types and database rows
+│   ├── ui/           # Design-system primitives (Card, Money, Sheet, PaceMeter, …)
+│   ├── context/      # Auth, app data, backups, theme
+│   ├── data/         # Data layer: Neon (cloud.ts) and Dexie (local.ts)
+│   ├── lib/          # Money, budgets, pay cycle, insights, parsing, sign-in
+│   ├── hooks/        # Derived data, voice, keyboard inset
+│   ├── ai/           # Model calls, provider settings
+│   └── types/
 ├── agent/            # The voice agent's tools
 └── styles/           # Design tokens
-server/               # The voice agent's MCP server
-api/                  # The Vercel functions: the MCP server, and the way to Neon's sign-in
-db/schema.sql         # The complete online database
-vercel.json           # Hosting: build, forwarding to Neon, headers
-neon.ts               # Which Neon services the project uses
+server/               # The voice agent's MCP server and Neon sign-in
+api/                  # Vercel functions
+db/schema.sql         # The whole online database
+landing/              # The landing page: plain HTML, CSS and JS
 e2e/                  # Playwright tests
 ```
 
-Imports use the `@/` alias for `src/`.
-
 ---
 
-## How the app works
+## Run it locally
 
-### Auth flow
-
-Auth state is managed globally through `AuthContext`.
-
-The sign-in is a cookie that no script can read. From it the app gets a token for the data that lasts 15 minutes and is renewed as needed. Both go through the app's own address (`/api/auth` and `/api/data`, forwarded to Neon), because Safari blocks sign-in cookies from other sites.
-
-### App state
-
-`AppContext` is the central source of truth for transactions, categories, budgets, goals and settings. It loads each through TanStack Query once auth resolves, updates the query cache after every successful save, and shows an error state with a retry button if loading fails.
-
-### Data access
-
-All database access goes through `src/shared/data/` (`cloud.ts` for Neon, `local.ts` for the offline build). Errors are thrown, never swallowed. Online, one SQL function sends everything in one request, so the PostgREST row limit (1000 by default) never truncates a list, and sends nothing when nothing changed. The last data seen is kept on the device until you sign out, so the app opens at once.
-
-### Money
-
-Amounts are stored as `numeric(14,2)` in Postgres and summed in whole cents on the client (`src/shared/lib/money.ts`), so totals never pick up floating-point drift.
-
----
-
-## Local development
-
-### Prerequisites
-
-- Node.js 22 or newer
-- Nothing else for the default offline app (data stays in the browser)
-- For the online version only: a Neon project
-
-### 1. Clone the repository
+Node.js 22 or newer. The default offline app needs nothing else.
 
 ```bash
 git clone https://github.com/MithunDu404/PaceExpense.git
 cd PaceExpense
-```
-
-### 2. Install dependencies
-
-```bash
-npm install
-```
-
-### 3. Point it at your Neon project (online version only)
-
-The offline app needs nothing. For `npm run dev:cloud`, put your project's address in `vercel.json`, as [Put it online](#put-it-online) describes. Signing in from your own computer works while "Allow Localhost" is on in Neon. It uses the same data as the published app.
-
-### 4. Run the app locally
-
-```bash
+npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser.
+Open `http://localhost:5173`. For the online version (`npm run dev:cloud`), point `vercel.json` at your own Neon project as [Put it online](#put-it-online) describes.
 
----
+The landing page needs no build: `python -m http.server 5190 --directory landing`.
 
 ## Scripts
 
@@ -275,13 +151,15 @@ With the Neon command-line tool the same takes `neon link`, `neon deploy` (it tu
 
 For a voice agent nearer to a database in another region, change `regions` in `vercel.json`. The offline version needs none of this: `npm run build` makes a plain static site in `dist/` that any host can serve.
 
+Neon's free database sleeps when nobody uses it, so the first request after a pause takes a moment longer.
+
 ---
 
 ## Voice agent
 
 Pace can be run by voice from Claude, or any agent that speaks MCP: ask what you spent, add entries, change budgets and goals, undo. The server is part of the app on Vercel, at `/api/mcp`. It runs the app's own calculations and no AI, so its figures always match the app.
 
-No AI key is needed here. The agent you talk to understands the sentence and fills in the amount, name and date; Pace picks the category from your past entries, works out the budget and saves. The OpenRouter and Deepgram keys in Settings are only for the AI inside the app.
+No AI key is needed here. The agent you talk to understands the sentence and fills in the amount, name and date; Pace picks the category from your past entries, works out the budget and saves.
 
 ### Set it up
 
@@ -305,31 +183,8 @@ Try: "How am I doing this month?", "I spent 200 on an auto and 450 on lunch", "U
 - Up to three entries are deleted straight away, since "undo" brings them back. More than that, or a budget, goal or category, needs a yes first. The latest 20 changes are listed in Settings, each with Undo, unless the same thing was edited since.
 - A request repeated within two minutes is saved once.
 
-### Check it
-
-`npm test` runs the real server and `db/schema.sql` against an in-memory Postgres; nothing needs to be installed or deployed.
-
----
-
-## Branding and icons
-
-The app includes two logo assets in `src/assets/`:
-
-- `icon_full.png` for large branding surfaces like the login page
-- `icon.png` for compact surfaces like the app shell and favicon
-
-The browser icon and Apple touch icon are served from `public/` so they work in both development and production.
-
----
-
-## Important notes
-
-- Currency formatting is handled through the app’s currency hook, so amounts stay consistent across the UI.
-- Navigation uses TanStack Router with real paths (`/transactions`, `/budgets`, …); old `/#page` links are redirected.
-- Neon's free database sleeps when nobody uses it, so the first request after a pause takes a moment longer.
-
 ---
 
 ## License
 
-This project is open source and available under the [MIT License](LICENSE).
+[MIT](LICENSE) © 2026 Mithun Dutta
