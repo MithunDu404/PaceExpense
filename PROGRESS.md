@@ -238,7 +238,7 @@ No model, no new packages:
 
 ## Next (landing)
 
-- Host it (any static host; e.g. a second Vercel project with `landing/` as its root).
+- Shipped with the app at `/welcome/` (the cloud build copies it in); the sign-in screen links to it ("What is Pace?"). Once deployed, check `/welcome` redirects to `/welcome/` and a shared link shows the `og.jpg` preview.
 
 ## Next (design)
 

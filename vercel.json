@@ -11,7 +11,10 @@
     { "source": "/.well-known/oauth-protected-resource/api/mcp", "destination": "/api/oauth?path=oauth-protected-resource" },
     { "source": "/.well-known/oauth-authorization-server", "destination": "/api/oauth?path=oauth-authorization-server" },
     { "source": "/api/data/:path*", "destination": "https://ep-lingering-glitter-biuqzbw5.apirest.c-5.ap-southeast-1.aws.neon.tech/neondb/rest/v1/:path*" },
-    { "source": "/((?!api/|assets/|\\.well-known/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|welcome/|\\.well-known/).*)", "destination": "/index.html" }
+  ],
+  "redirects": [
+    { "source": "/welcome", "destination": "/welcome/", "permanent": true }
   ],
   "headers": [
     {

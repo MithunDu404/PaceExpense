@@ -149,6 +149,7 @@ export function AuthPage() {
                     </div>
                 )}
             </div>
+            <a href="/welcome/" className={`${linkClass} mx-auto mt-8 inline-flex items-center`}>What is Pace?</a>
         </main>
     );
 }

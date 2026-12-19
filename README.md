@@ -2,7 +2,7 @@
 
 **A calm expense tracker for one person's month.** Pace divides what is left of your budget by the days left, so you always know what today can take. Logging a spend takes three taps, and by default everything stays on your phone.
 
-**App:** [pace-expense.vercel.app](https://pace-expense.vercel.app) · **Landing page:** [`landing/`](landing) · **Design contract:** [`DESIGN.md`](DESIGN.md)
+**See it:** [pace-expense.vercel.app/welcome](https://pace-expense.vercel.app/welcome/) · **The app:** [pace-expense.vercel.app](https://pace-expense.vercel.app) · **Design contract:** [`DESIGN.md`](DESIGN.md)
 
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white) ![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white) ![Neon](https://img.shields.io/badge/Neon-Postgres-00E599) ![PWA](https://img.shields.io/badge/PWA-offline-5A0FC8) ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -109,7 +109,7 @@ npm run dev
 
 Open `http://localhost:5173`. For the online version (`npm run dev:cloud`), point `vercel.json` at your own Neon project as [Put it online](#put-it-online) describes.
 
-The landing page needs no build: `python -m http.server 5190 --directory landing`.
+The landing page needs no build: `python -m http.server 5190 --directory landing`. The cloud build copies it into `dist-cloud/welcome/`, so it ships with the app at `/welcome/`.
 
 ## Scripts
 

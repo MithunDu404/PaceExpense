@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import path from 'node:path'
+import { cpSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { NEON } from './server/neon.ts'
 
@@ -27,6 +28,19 @@ const fontHints: PluginOption = {
   },
 };
 
+/** Ships the static landing page with the published app, at /welcome/. */
+const landingPage: PluginOption = {
+  name: 'pace-landing-page',
+  apply: 'build',
+  writeBundle({ dir }) {
+    const from = path.resolve(__dirname, 'landing');
+    cpSync(from, path.join(dir!, 'welcome'), {
+      recursive: true,
+      filter: src => path.relative(from, src).split(path.sep)[0] !== 'tools',
+    });
+  },
+};
+
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => {
   const isOffline = mode === 'offline';
@@ -41,6 +55,7 @@ export default defineConfig(({ mode, command }) => {
     react(),
     tailwindcss(),
     fontHints,
+    ...(isOffline ? [] : [landingPage]),
   ];
 
   plugins.push(
@@ -66,8 +81,8 @@ export default defineConfig(({ mode, command }) => {
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         // Alphabets the app itself never shows; a browser that meets one fetches it then.
-        globIgnores: ['**/*-{cyrillic,cyrillic-ext,greek,vietnamese}-*'],
-        navigateFallbackDenylist: [/^\/api\//],
+        globIgnores: ['**/*-{cyrillic,cyrillic-ext,greek,vietnamese}-*', 'welcome/**'],
+        navigateFallbackDenylist: [/^\/api\//, /^\/welcome(\/|$)/],
       },
     })
   );
