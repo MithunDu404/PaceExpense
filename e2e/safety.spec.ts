@@ -7,8 +7,17 @@ const withFilePicker = (page: Page) => page.addInitScript(() => {
     showSaveFilePicker: async () => (await navigator.storage.getDirectory()).getFileHandle('pace-backup.json', { create: true }),
   });
 });
-const readFile = (page: Page) => page.evaluate(async () =>
-  (await (await (await navigator.storage.getDirectory()).getFileHandle('pace-backup.json', { create: true })).getFile()).text());
+// The app may be swapping in a new copy of the file at that moment, and Chrome then refuses the read.
+const readFile = (page: Page) => page.evaluate(async () => {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await (await (await (await navigator.storage.getDirectory()).getFileHandle('pace-backup.json', { create: true })).getFile()).text();
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'NotReadableError') || tries === 20) throw err;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+});
 const writeFile = (page: Page, text: string) => page.evaluate(async content => {
   const stream = await (await (await navigator.storage.getDirectory()).getFileHandle('pace-backup.json', { create: true })).createWritable();
   await stream.write(content);

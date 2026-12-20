@@ -157,6 +157,7 @@ test('a budget row opens its editor, which can delete it', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('How much do you want to spend this month?', { exact: false }).fill('9000');
   await page.getByRole('button', { name: 'Set budget' }).click();
+  await expect(page.getByText('Left to spend')).toBeVisible();
   await page.goto('/budgets');
   await page.getByRole('button', { name: /^Everyday spending: .* Edit$/ }).click();
   await expect(page.getByRole('dialog', { name: 'Edit budget' })).toBeVisible();
@@ -190,6 +191,7 @@ test('a recent entry on Home opens its editor', async ({ page }) => {
   await page.getByLabel('What for').fill('Home edit check');
   await page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Food & Dining' }).click();
   await page.getByRole('button', { name: 'Add expense' }).click();
+  await expect(page.getByText('Added "Home edit check"')).toBeVisible();
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Getting started' })).toHaveCount(0);
   await page.getByRole('region', { name: 'Recent' }).getByRole('button', { name: 'Edit Home edit check' }).click();
@@ -263,6 +265,7 @@ test.describe('on a phone', () => {
     await sheet.getByRole('button', { name: 'Food & Dining' }).tap();
     await sheet.getByLabel('Description').fill('Phone tea');
     await sheet.getByRole('button', { name: 'Save ₹65 to Food & Dining' }).tap();
+    await expect(page.getByText('Added "Phone tea"')).toBeVisible();
 
     await page.goto('/transactions');
     const table = page.getByRole('table', { name: 'Transactions' });
