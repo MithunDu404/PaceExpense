@@ -3,7 +3,7 @@
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white) ![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white) ![Neon](https://img.shields.io/badge/Neon-Postgres-00E599) ![PWA](https://img.shields.io/badge/PWA-offline-5A0FC8) ![License](https://img.shields.io/badge/license-MIT-blue)
 
 <p align="center">
-  <img src="shots/demo.gif" alt="Demo on a phone: Home shows ₹13,539 left and ₹846 a day; a ₹120 Food & Dining spend is logged with the keypad; Home updates to ₹13,419 and ₹838 a day; then Insights opens" width="320">
+  <img src="shots/demo.gif" alt="Demo on a laptop: Home shows ₹13,539 left and ₹846 a day; a ₹120 Food & Dining spend is logged with the keypad; Home updates to ₹13,419 and ₹838 a day and the entry appears under Recent; then Insights opens" width="880">
   <br>
   <sub>The real app, recorded with sample data.</sub>
 </p>
@@ -13,10 +13,6 @@ Pace is an expense tracker for keeping one month's spending on track. It takes w
 The default version runs in your browser with no account and no bank login, and keeps your data there. An online version adds an account, so your phone and laptop see the same entries.
 
 **Landing page:** [pace-expense.vercel.app/welcome](https://pace-expense.vercel.app/welcome/) · **The app:** [pace-expense.vercel.app](https://pace-expense.vercel.app) · **Design notes:** [`DESIGN.md`](DESIGN.md)
-
-<p align="center">
-  <img src="landing/assets/shots/desk-home-dark.webp" alt="Pace on a desktop: Home with the pace dial, budgets and recent entries" width="880">
-</p>
 
 <p align="center">
   <img src="landing/assets/shots/home-dark.webp" alt="Home on a phone: ₹13,539 left, ₹846 a day for 16 days" width="190">
