@@ -8,16 +8,13 @@ build log up to 2026-12-20 is in git: `git show 91d6cc9:PROGRESS.md`.
 Done:
 - Unused code, files, images and the `@neon/env` package removed; no feature changed.
 - Raw design research removed; its conclusions are in `design-research/SYNTHESIS.md` and `DESIGN.md`.
-- The audit's bugs fixed, with tests. The database half is in `db/schema.sql` and `db/2026-12-safer-changes.sql`; the published code works before and after that script.
+- The audit's bugs fixed, with tests. The database half is in `db/schema.sql`; `db/2026-12-safer-changes.sql` brought the live database up to it on 2026-12-22.
 
 Next, in this order:
-1. Once the script has been run on the live database: merge the branch `after-safer-changes-sql` (deleting 100+ entries and Tidy up as one all-or-nothing call; it needs the script's functions).
-2. Merge the low-risk duplicates: grouping and totals, AI network calls, voice agent input types, `Input.tsx` wrappers, `cn.ts`, route wrappers.
-3. Add tests for Budgets, Goals, the income PIN and the online data code, then merge the riskier duplicates (offline database rows, theme colours, PIN forms).
+1. Merge the low-risk duplicates: grouping and totals, AI network calls, voice agent input types, `Input.tsx` wrappers, `cn.ts`, route wrappers.
+2. Add tests for Budgets, Goals, the income PIN and the online data code, then merge the riskier duplicates (offline database rows, theme colours, PIN forms).
 
 Waiting on the owner:
-- Run `db/2026-12-safer-changes.sql` in Neon's SQL Editor, then "Refresh schema cache" on the Data API page.
-- Has `db/2026-12-agent-sign-in.sql` been run on the live database? If so, it, its test and its README mention can go.
 - Is email sign-up turned off in Neon?
 
 ## Later

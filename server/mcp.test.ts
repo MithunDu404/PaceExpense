@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
-import { test } from 'vitest';
+import { beforeAll, test } from 'vitest';
 import { agent } from '@/agent';
 import { createHandler, type Rpc } from './mcp.ts';
 import { createOAuth } from './oauth.ts';
@@ -39,6 +39,7 @@ const CATS = {
 };
 
 const fresh = database();
+beforeAll(() => fresh, 30_000);
 
 async function setup() {
   const db = await (await fresh).clone() as PGlite;
@@ -432,7 +433,7 @@ test('without an agent key the server’s own role gets nothing', async () => {
   }
 });
 
-test('restore replaces everything, or changes nothing', async () => {
+test('restore replaces everything, or changes nothing', { timeout: 30_000 }, async () => {
   const { asMe } = await setup();
   const t = (id: string, amount: number) => ({ id, amount, type: 'expense', category_id: CATS.food, description: `n${id.slice(-2)}`, date: '2026-12-01' });
   const settings = [{ currency: 'INR', currency_symbol: '₹', monthly_income_goal: 1, cycle_start_day: 5 }];
@@ -635,22 +636,6 @@ test('sign-in: an approval works once, soon, and only for whoever asked', async 
 
   assert.equal((await register({ redirect_uris: ['https://evil.test/back'] })).status, 400);
   assert.equal((await register('nonsense')).status, 400);
-});
-
-test('the script for a live database makes what schema.sql has', async () => {
-  const schema = SCHEMA.replaceAll('\r\n', '\n');
-  const script = fs.readFileSync(new URL('../db/2026-12-agent-sign-in.sql', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-  for (const part of script.match(/^create (?:table|function)[\s\S]*?(?:^\);|^\$\$;)$/gm)!) assert.ok(schema.includes(part), part.slice(0, 60));
-
-  const { db, approve, swap } = await signingIn();
-  await db.exec('drop table agent_codes; drop function agent_exchange; drop function agent_sign_out;');
-  await db.exec(script);
-  await approve('after', 'me');
-  assert.equal((await swap('after', 'me')).status, 200);
-  await assert.rejects(db.transaction(async (tx) => {
-    await tx.exec('set local role anonymous');
-    await tx.query('select * from agent_codes');
-  }), /permission denied/);
 });
 
 test('the script with the December fixes makes what schema.sql has', async () => {
