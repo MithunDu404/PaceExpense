@@ -152,7 +152,7 @@ describe('changes', () => {
         const trip = await run('save_budgets', { budgets: [{ name: 'Food trip', amount: 900, categories: ['food'], from: '2026-12-20', to: '2026-12-22' }] }, snap);
         expect(trip.text).toMatch(/^done: New budget Food trip/);
         const more = await run('save_budgets', { budgets: [{ name: 'food', amount: 6000 }] }, snap);
-        expect(more.commits[0].changes).toMatchObject([{ id: 'b1', after: { amount: 6000, category_ids: ['food'] } }]);
+        expect(more.commits[0].changes).toEqual([{ table: 'budgets', id: 'b1', after: { amount: 6000 }, was: { amount: 5000 } }]);
     });
 
     it('deletes a few entries at once, and asks before anything bigger', async () => {

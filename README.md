@@ -175,7 +175,7 @@ First [put the app online](#put-it-online). Then:
 
 **Gemini** needs no key. In its settings, under Connected Apps, add a custom app and paste the server address. Leave Client ID and Client secret empty. Pace opens and asks whether to let Gemini in, and whether it can see income. It then shows up beside your keys in Settings, where you can remove it.
 
-An older database needs `db/2026-12-agent-sign-in.sql` run once first.
+An older database needs `db/2026-12-agent-sign-in.sql`, then `db/2026-12-safer-changes.sql`, run once first.
 
 Try: "How am I doing this month?", "I spent 200 on an auto and 450 on lunch", "Undo that", "Set a 3,000 budget for transport".
 

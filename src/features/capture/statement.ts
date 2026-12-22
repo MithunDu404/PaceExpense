@@ -88,12 +88,20 @@ export function pickDateFormat(values: string[]): string | null {
     return best?.f ?? null;
 }
 
+/** Whether a file writes 1.234,56 for what others write 1,234.56: more amounts end in a comma
+ * and one or two digits than in a point and one or two. */
+function usesDecimalComma(amounts: string[]): boolean {
+    const ending = (mark: RegExp) => amounts.filter(a => mark.test(a)).length;
+    return ending(/,\d{1,2}\D*$/) > ending(/\.\d{1,2}\D*$/);
+}
+
 /** "1,234.50", "(500)", "-80", "450 Dr", "₹ 99" → a signed number; null if blank. */
-export function parseAmount(raw: string): number | null {
+export function parseAmount(raw: string, decimalComma = false): number | null {
     const s = raw.trim();
     if (!s || s === '-') return null;
     const negative = /^\(.*\)$/.test(s) || /^-|-$/.test(s) || /\bdr\.?$/i.test(s);
-    const digits = s.replace(/rs\.?/i, '').replace(/[^\d.]/g, '');
+    const plain = decimalComma ? s.replace(/\./g, '').replace(',', '.') : s;
+    const digits = plain.replace(/rs\.?/i, '').replace(/[^\d.]/g, '');
     if (!digits || Number.isNaN(Number(digits))) return null;
     const n = Number(digits);
     return negative ? -n : n;
@@ -115,10 +123,10 @@ const EARNED = /\b(salary|interest credited)\b/i;
  * card (purchases are plain, and bill payments and refunds are negative).
  * Rows that are clearly money in decide; without one, spending is whichever
  * sign is more common. No minus at all is a card. */
-function bankSigns(body: string[][], amount: number, description: number): boolean {
+function bankSigns(body: string[][], amount: number, description: number, decimalComma: boolean): boolean {
     const rows = body
         .filter(r => !MARK.test(r[amount] ?? ''))
-        .map(r => ({ value: parseAmount(r[amount] ?? '') ?? 0, text: r[description] ?? '' }));
+        .map(r => ({ value: parseAmount(r[amount] ?? '', decimalComma) ?? 0, text: r[description] ?? '' }));
     const negative = rows.filter(r => r.value < 0);
     if (negative.length === 0) return false;
     const positive = rows.filter(r => r.value > 0);
@@ -133,7 +141,8 @@ export function readStatement(rows: string[][], map: ColumnMap): { entries: Stat
     const dateFormat = pickDateFormat(body.map(r => r[map.date] ?? ''));
     const entries: StatementEntry[] = [];
     let skipped = 0;
-    const spendIsNegative = map.amount !== null && bankSigns(body, map.amount, map.description);
+    const decimalComma = usesDecimalComma(body.flatMap(r => [map.amount, map.debit, map.credit].flatMap(c => (c !== null && r[c]) || [])));
+    const spendIsNegative = map.amount !== null && bankSigns(body, map.amount, map.description, decimalComma);
     const reference = new Date(2000, 0, 1);
     for (const r of body) {
         const rawDate = (r[map.date] ?? '').trim().split(/\s+\d{1,2}:\d{2}/)[0];
@@ -142,12 +151,12 @@ export function readStatement(rows: string[][], map: ColumnMap): { entries: Stat
 
         let amount: number | null = null;
         let type: 'income' | 'expense' = 'expense';
-        const debit = map.debit !== null ? parseAmount(r[map.debit] ?? '') : null;
-        const credit = map.credit !== null ? parseAmount(r[map.credit] ?? '') : null;
+        const debit = map.debit !== null ? parseAmount(r[map.debit] ?? '', decimalComma) : null;
+        const credit = map.credit !== null ? parseAmount(r[map.credit] ?? '', decimalComma) : null;
         if (debit !== null && debit !== 0) { amount = Math.abs(debit); type = 'expense'; }
         else if (credit !== null && credit !== 0) { amount = Math.abs(credit); type = 'income'; }
         else if (map.amount !== null) {
-            const value = parseAmount(r[map.amount] ?? '');
+            const value = parseAmount(r[map.amount] ?? '', decimalComma);
             if (value !== null && value !== 0) {
                 amount = Math.abs(value);
                 const flag = map.drCr !== null && r[map.drCr]?.trim() ? r[map.drCr].trim() : (r[map.amount].match(MARK)?.[0] ?? '');

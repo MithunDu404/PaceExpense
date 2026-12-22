@@ -66,7 +66,7 @@ export function AnalyticsPage() {
     const week = useMemo(() => weekCheckIn(transactions, today), [transactions, today]);
     // A category running ahead already shows in "Where it went", beside its own row.
     const worth = useMemo(
-        () => notes(transactions, budgets, month, today, startDay).filter(n => n.kind !== 'category-up'),
+        () => notes(transactions, budgets, month, today, startDay, false),
         [transactions, budgets, month, today, startDay],
     );
 

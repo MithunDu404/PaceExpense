@@ -6,6 +6,7 @@ import path from 'node:path'
 import { cpSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { NEON } from './server/neon.ts'
+import hosting from './vercel.json' with { type: 'json' }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -17,6 +18,11 @@ function neonProxy() {
   };
   return { '/api/auth': to('/api/auth', NEON.auth), '/api/data': to('/api/data', NEON.data) };
 }
+
+/** What the published app may load and reach. A preview, and so the browser tests, run under it too. */
+const POLICY = 'Content-Security-Policy';
+const policy = hosting.headers.flatMap(h => h.headers).find(h => h.key === POLICY);
+if (!policy) throw new Error(`vercel.json has no ${POLICY}.`);
 
 /** Lets the browser fetch the text fonts before it has read the CSS. */
 const fontHints: PluginOption = {
@@ -101,7 +107,7 @@ export default defineConfig(({ mode, command }) => {
     },
     plugins,
     server: { proxy },
-    preview: { proxy },
+    preview: { proxy, headers: { [POLICY]: policy.value } },
     build: {
       outDir: isOffline ? 'dist' : 'dist-cloud',
       rollupOptions: {

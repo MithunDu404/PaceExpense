@@ -141,12 +141,13 @@ export type Note =
 /** An entry this big a part of its budget isn't expected again this month. */
 const ONE_OFF_SHARE = 0.3;
 
-/** At most three notes, each only when it clears a threshold worth a person's attention; budgets first. */
-export function notes(transactions: Transaction[], budgets: Budget[], month: string, today: Date, startDay: number): Note[] {
+/** At most three notes, each only when it clears a threshold worth a person's attention; budgets first.
+ * A page that shows rising categories elsewhere leaves them out, so they don't take the place of another note. */
+export function notes(transactions: Transaction[], budgets: Budget[], month: string, today: Date, startDay: number, withCategories = true): Note[] {
     const out: Note[] = [];
     const cut = cutoffDay(month, today, startDay);
 
-    for (const r of categoryRanks(transactions, month, today, startDay)) {
+    for (const r of withCategories ? categoryRanks(transactions, month, today, startDay) : []) {
         const delta = subtractMoney(r.spent, r.before);
         if (r.before > 0 && delta >= Math.max(500, r.before * 0.25)) {
             out.push({ kind: 'category-up', categoryId: r.categoryId, delta, pct: Math.round((delta / r.before) * 100) });
@@ -160,7 +161,7 @@ export function notes(transactions: Transaction[], budgets: Budget[], month: str
         const soFar = monthBudgets.length ? spendIn(transactions, month, startDay, cut) : [];
         const budgetNotes: Note[] = [];
         for (const b of monthBudgets) {
-            const amounts = soFar.filter(t => resolveTransactionBudget(t, monthBudgets, startDay) === b.id).map(t => t.amount);
+            const amounts = soFar.filter(t => resolveTransactionBudget(t, budgets, startDay) === b.id).map(t => t.amount);
             const spent = sumMoney(amounts);
             if (spent > b.amount) {
                 budgetNotes.push({ kind: 'budget-projection', budgetName: b.name, over: subtractMoney(spent, b.amount), already: true });
@@ -204,7 +205,8 @@ export function monthWrap(transactions: Transaction[], budgets: Budget[], month:
     const spent = sumMoney(spendList.map(t => t.amount));
     const income = sumMoney(inMonth.filter(t => t.type === 'income').map(t => t.amount));
     const monthBudgets = budgets.filter(b => b.timelineType === 'monthly' && b.month === month);
-    const withinBudgets = sumMoney(spendList.filter(t => resolveTransactionBudget(t, monthBudgets, startDay)).map(t => t.amount));
+    const ids = new Set(monthBudgets.map(b => b.id));
+    const withinBudgets = sumMoney(spendList.filter(t => ids.has(resolveTransactionBudget(t, budgets, startDay) ?? '')).map(t => t.amount));
     const top = categoryRanks(transactions, month, periodEnd(month, startDay), startDay)[0];
     return {
         spent,

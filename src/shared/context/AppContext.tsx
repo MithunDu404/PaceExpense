@@ -6,7 +6,7 @@ import {
     loadUserData, savedCopy, watchChanges,
     saveTransaction as dbSaveTransaction, addTransactions as dbAddTransactions, deleteTransactions as dbDeleteTransactions,
     saveCategory as dbSaveCategory, deleteCategory as dbDeleteCategory,
-    saveBudget as dbSaveBudget, deleteBudget as dbDeleteBudget,
+    saveBudget as dbSaveBudget, addBudgets as dbAddBudgets, deleteBudget as dbDeleteBudget,
     saveGoal as dbSaveGoal, deleteGoal as dbDeleteGoal,
     saveSettings as dbSaveSettings, saveCycleStart as dbSaveCycleStart,
 } from '@/shared/data/db';
@@ -51,6 +51,8 @@ interface AppContextType {
     deleteCategory: (id: string, moveTo?: string) => Promise<boolean>;
     /** quiet skips the toast, for callers that report several at once. */
     saveBudget: (b: Budget, options?: { quiet?: boolean }) => Promise<boolean>;
+    /** Adds several in one go, all or none. The caller says so. */
+    addBudgets: (list: Budget[]) => Promise<boolean>;
     deleteBudget: (id: string) => Promise<boolean>;
     saveGoal: (g: Goal) => Promise<boolean>;
     deleteGoal: (id: string) => Promise<boolean>;
@@ -92,6 +94,8 @@ export const queryKeys = {
 
 const EMPTY: never[] = [];
 const MAX_TOASTS = 3;
+/** A load still going after this long is taken for stuck. */
+const STUCK_AFTER_MS = 120_000;
 
 /** A list kept in the query cache, filled by the one load query and by every change. Comparing
  * old and new entry by entry, as queries do by default, would cost more than drawing them. */
@@ -124,10 +128,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const userId = user?.id;
     const enabled = Boolean(userId);
 
+    const loadStarted = useRef(0);
     const loadQuery = useQuery({
         queryKey: queryKeys.load(userId),
         queryFn: async ({ signal }) => {
             const id = userId as string;
+            loadStarted.current = Date.now();
             const keep = (data: UserData) => {
                 queryClient.setQueryData(queryKeys.transactions(id), data.transactions);
                 queryClient.setQueryData(queryKeys.categories(id), data.categories);
@@ -207,7 +213,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         if (!userId) return;
         return watchChanges(userId, () => {
-            void reload();
+            // Starting over every time would never finish on a connection slower than these checks.
+            const loading = queryClient.isFetching({ queryKey: queryKeys.load(userId) }) > 0;
+            if (!loading || Date.now() - loadStarted.current > STUCK_AFTER_MS) void reload();
             void queryClient.invalidateQueries({ queryKey: ['agent-changes', userId] });
         });
     }, [userId, reload, queryClient]);
@@ -362,6 +370,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
     }, [user, queryClient, addToast, persist]);
 
+    const addBudgets = useCallback(async (list: Budget[]) => {
+        if (!user) return false;
+        return persist('Could not save the budgets.', async () => {
+            await dbAddBudgets(user.id, list);
+            queryClient.setQueryData<Budget[]>(queryKeys.budgets(user.id), prev => [...(prev ?? []), ...list]);
+        });
+    }, [user, queryClient, persist]);
+
     const deleteBudgetFn = useCallback(async (id: string) => {
         if (!user) return false;
         return persist('Could not remove the budget.', async () => {
@@ -452,7 +468,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         amountsHidden, toggleAmountsHidden, justAddedId,
         addTransaction, addTransactions, updateTransaction, deleteTransaction: deleteTransactionFn,
         addCategory, updateCategory, deleteCategory: deleteCategoryFn,
-        saveBudget: saveBudgetFn, deleteBudget: deleteBudgetFn,
+        saveBudget: saveBudgetFn, addBudgets, deleteBudget: deleteBudgetFn,
         saveGoal: saveGoalFn, deleteGoal: deleteGoalFn,
         updateSettings: updateSettingsFn, setCycleStartDay, getCategoryById,
         addToast, refreshData,
@@ -462,7 +478,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         amountsHidden, toggleAmountsHidden, justAddedId,
         addTransaction, addTransactions, updateTransaction, deleteTransactionFn,
         addCategory, updateCategory, deleteCategoryFn,
-        saveBudgetFn, deleteBudgetFn,
+        saveBudgetFn, addBudgets, deleteBudgetFn,
         saveGoalFn, deleteGoalFn,
         updateSettingsFn, setCycleStartDay, getCategoryById,
         addToast, refreshData,

@@ -1,7 +1,7 @@
 import { change, remove, rpc, save, select } from '@/shared/lib/neon';
 import { isNetworkError, NO_CONNECTION } from '@/shared/lib/network';
 import type { Transaction, Category, Budget, AppSettings, Goal } from '@/shared/types';
-import { checkRestoreAmounts, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type AgentAccess, type DataLayer, type RestoreData, type UserData } from '@/shared/data/types';
+import { checkRestoreAmounts, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, ENTRY_GONE, type AgentAccess, type DataLayer, type RestoreData, type UserData } from '@/shared/data/types';
 import { savedCopy } from '@/shared/data/savedCopy';
 import {
     fromBudget, fromCategory, fromGoal, fromSettings, fromTransaction, toBudget, toCategory, toGoal, toSettings, toTransactions,
@@ -102,7 +102,9 @@ export async function loadUserData(userId: string, known: number | null): Promis
 
 // ─── Transactions ──────────────────────────────────────────────────────────
 export async function saveTransaction(userId: string, transaction: Transaction): Promise<void> {
-    await run('Saving transaction', save('transactions', { user_id: userId, ...fromTransaction(transaction) }));
+    const { id, ...fields } = fromTransaction(transaction);
+    const saved = await run('Saving transaction', change('transactions', { id: `eq.${id}`, user_id: `eq.${userId}` }, fields));
+    if (saved.length === 0) throw new Error(ENTRY_GONE);
 }
 
 export async function addTransactions(userId: string, transactions: Transaction[]): Promise<void> {
@@ -138,6 +140,13 @@ export async function deleteCategory(_userId: string, id: string, moveTo?: strin
 // ─── Budgets ──────────────────────────────────────────────────────────────
 export async function saveBudget(userId: string, budget: Budget): Promise<void> {
     await run('Saving budget', save('budgets', { user_id: userId, ...fromBudget(budget) }));
+}
+
+export async function addBudgets(userId: string, budgets: Budget[]): Promise<void> {
+    const now = Date.now();
+    await run('Saving the budgets', save('budgets', budgets.map((b, i) => (
+        { user_id: userId, ...fromBudget(b), created_at: new Date(now + i).toISOString() }
+    ))));
 }
 
 export async function deleteBudget(userId: string, id: string): Promise<void> {
@@ -298,6 +307,7 @@ const _dataLayerCheck: DataLayer = {
     saveCategory,
     deleteCategory,
     saveBudget,
+    addBudgets,
     deleteBudget,
     saveGoal,
     deleteGoal,

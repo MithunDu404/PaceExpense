@@ -55,7 +55,7 @@ function AppContent() {
   }
 
   return (
-    <AppProvider>
+    <AppProvider key={user.id}>
       <BackupProvider>
         <RouterProvider router={router} />
         <ToastContainer />

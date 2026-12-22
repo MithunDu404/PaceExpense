@@ -63,16 +63,17 @@ for `src/`.
   `budgetId` on its transactions, deleting a category clears it on goals and takes it out of budgets). They never throw:
   a failure shows an error toast and the mutation resolves to `false`, so callers only
   decide whether to close their form. A change to several rows is one data-layer call that applies fully or not at all
-  (`addTransactions`, `saveTransactions`, `deleteTransactions`, `deleteCategory(id, moveTo)`, `saveCycleStart`, `restoreUserData`).
+  (`addTransactions`, `saveTransactions`, `deleteTransactions`, `addBudgets`, `deleteCategory(id, moveTo)`, `saveCycleStart`, `restoreUserData`).
   Anything kept for later (an Undo) must read the query cache, not its render's lists. Forms make an entry's id when they open,
-  so saving again after a lost reply can't add it twice. `loadError` (nothing to show) drives the retry screen in `Layout`;
+  so saving again after a lost reply can't add it twice. Saving an edit fails when the entry was deleted meanwhile, instead of bringing it back. `loadError` (nothing to show) drives the retry screen in `Layout`;
   `reloadError` (older data is still shown) a thin notice; `isCurrent` is false while only the device's saved copy is shown.
   Toasts are added here but kept in their own context (`useToasts`), so one coming or going redraws nothing else.
   Every change tells other open tabs (`BroadcastChannel`) to reload, so none writes stale data over a backup.
   Adding or deleting a transaction toasts with an **Undo** action (`Toast.action`) instead
   of asking first; callers that report by themselves pass `{ quiet: true }`.
 - `BackupContext` (`src/shared/context/BackupContext.tsx`, inside `AppProvider`) protects data
-  that lives only in this browser:
+  that lives only in this browser. Everything it keeps is per user id, since several accounts may share a browser
+  (`App` keys the providers on it):
   - It remembers the last backup (`localStorage` `pace-last-backup`: time plus a `fingerprint`
     of the data) and works out `due` (`shared/lib/backup.ts`, tested): 5+ entries and never
     backed up, or a week old and changed since. Home shows the reminder in the offline build.
@@ -229,6 +230,8 @@ calls both services directly. Gate UI on `useAiReady()` (`own`: there is a key; 
 - Voice (`shared/hooks/useVoice.ts`): Deepgram over its WebSocket (its REST API blocks browsers),
   otherwise the browser's SpeechRecognition, restarted after each pause. `onInterrupted` must keep
   what was heard when listening breaks off. `vercel.json` must keep `microphone=(self)`.
+- `vercel.json` also holds the Content-Security-Policy, which `vite preview` and so the browser tests use: a new outside service goes
+  into `connect-src`, and changing an inline script in `index.html` or `landing/index.html` changes its hash there (a test checks).
 - "Tell Pace" (`features/capture/QuickCapture.tsx`): text, voice, photo or bank CSV →
   `aiCapture.ts` → `CaptureReviewSheet`. `captureParse.ts` (pure, tested) reads text first and is all
   there is offline: when it is sure the model is skipped, so it must never be sure and wrong; if the
@@ -266,6 +269,8 @@ An outside agent (Claude's voice mode, or any MCP client) runs Pace through one 
   clients then give the model that instead of the text. Its frame allows no forms and no network. `e2e/card.spec.ts` covers it.
 - A tool throws `AgentError` with words the model can act on. Writes return a `Plan`: either `ask`
   (deleting more than three entries, or a budget, goal or category, until `confirm: true`) or a `commit` with its changes and reply.
+- `agent/changes.ts` cuts each change to the fields it alters and adds what they held (`was`). When one has moved on, `agent_commit`
+  saves nothing and says `stale`, and the tool runs again on fresh data.
 - `agent_commit` applies everything or nothing and logs each row before and after in `agent_changes`;
   `undo_agent_change` restores only the fields that change touched and refuses if they were edited since.
   Give a commit a `fingerprint` only when running it twice would count something twice.
@@ -275,7 +280,7 @@ An outside agent (Claude's voice mode, or any MCP client) runs Pace through one 
   is stored. `isGemini` (`shared/lib/agentSignIn.ts`) is the only list of who may ask: a code goes to that address, so keep it exact.
 - Keys are made in Settings (`AgentSection`, through the data layer's `agentAccess`, null offline); only a
   SHA-256 is stored. `show_income` off must hide income from every reply: check `ctx.incomeHidden`, and use
-  `ctx.allTransactions` only for checks.
+  `ctx.allTransactions` only for checks. The database enforces it too: income entries then arrive with only their category and budget.
 - A new field on a table also needs `put_user_row` (SQL) and `shared/data/rows.ts`.
 
 ### Adding entries

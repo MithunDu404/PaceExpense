@@ -34,6 +34,18 @@ describe('statement layouts', () => {
         ]);
     });
 
+    it('reads amounts with a decimal comma', () => {
+        expect(read('Date;Description;Amount\n01/12/2026;Rent;-1.234,50\n02/12/2026;Coffee;-3,20\n03/12/2026;Salary;2.500,00')).toEqual([
+            ['2026-12-01', 'Rent', 1234.5, 'expense'], ['2026-12-02', 'Coffee', 3.2, 'expense'], ['2026-12-03', 'Salary', 2500, 'income'],
+        ]);
+        expect(read('Date;Description;Debit;Credit\n01/12/2026;Rent;1.200;\n02/12/2026;Coffee;3,2;')).toEqual([
+            ['2026-12-01', 'Rent', 1200, 'expense'], ['2026-12-02', 'Coffee', 3.2, 'expense'],
+        ]);
+        expect(read('Date,Description,Debit,Credit\n01/12/2026,Rent,"1,200",\n02/12/2026,Bike,"12,500",')).toEqual([
+            ['2026-12-01', 'Rent', 1200, 'expense'], ['2026-12-02', 'Bike', 12500, 'expense'],
+        ]);
+    });
+
     it('reads tab-separated files and spelled-out dates', () => {
         expect(read('Txn Date\tDescription\tDebit\tCredit\n1 Dec 2026\tUPI/SWIGGY\t250.00\t ')).toEqual([['2026-12-01', 'UPI/SWIGGY', 250, 'expense']]);
         expect(read('Date,Particulars,Withdrawals,Deposits\n"01 Dec, 2026",ATM,500,')).toEqual([['2026-12-01', 'ATM', 500, 'expense']]);

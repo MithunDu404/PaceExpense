@@ -43,8 +43,9 @@ export async function save(table: string, rows: Row | Row[], existing: 'replace'
     await send(table, { method: 'POST', ...json(rows, `resolution=${resolution},return=minimal`) });
 }
 
-export async function change(table: string, query: Record<string, string>, patch: Row): Promise<void> {
-    await send(`${table}?${matching(query)}`, { method: 'PATCH', ...json(patch) });
+/** Changes the rows that match and returns their ids: none when they are gone. */
+export async function change(table: string, query: Record<string, string>, patch: Row): Promise<{ id: string }[]> {
+    return (await send(`${table}?${matching({ ...query, select: 'id' })}`, { method: 'PATCH', ...json(patch, 'return=representation') })).json();
 }
 
 export async function remove(table: string, query: Record<string, string>): Promise<void> {

@@ -45,19 +45,22 @@ const unauthorized = (req: Request) =>
   );
 
 export function createHandler(agent: Agent, rpc: Rpc, { now = () => new Date(), later = () => {} }: HandlerOptions = {}) {
-  const kept = new Map<string, UserData>();
+  const kept = new Map<string, { data: UserData; showIncome: boolean }>();
 
   const snapshot = async (key: string): Promise<Snapshot | null> => {
     const known = kept.get(key);
-    const s = (await rpc('agent_snapshot', { p_key: key, p_known: known?.revision ?? null })) as Snapshot | null;
+    const read = async (revision: number | null) => (await rpc('agent_snapshot', { p_key: key, p_known: revision })) as Snapshot | null;
+    let s = await read(known?.data.revision ?? null);
+    // What is kept holds only what the key was allowed to see at the time.
+    if (s && known && !s.data.transactions && s.showIncome !== known.showIncome) s = await read(null);
     if (!s) {
       kept.delete(key);
       return null;
     }
     // A reply without the lists says that what is kept is still current.
-    const data = known && !s.data.transactions ? known : s.data;
+    const data = known && !s.data.transactions ? known.data : s.data;
     if (kept.size >= KEPT_KEYS && !kept.has(key)) kept.clear();
-    kept.set(key, data);
+    kept.set(key, { data, showIncome: s.showIncome });
     return { ...s, data };
   };
 

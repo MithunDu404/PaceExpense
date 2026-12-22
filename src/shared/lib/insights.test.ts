@@ -92,6 +92,26 @@ describe('notes', () => {
     });
 });
 
+describe('entries that count to another budget', () => {
+    const trip: Budget = { ...budget('Trip', 5000, ['food']), timelineType: 'custom', startDate: '2026-11-01', endDate: '2026-12-31' };
+    it('leaves out what the trip, made first, already counts', () => {
+        const list = [tx('2026-12-02', 900), tx('2026-12-03', 900)];
+        expect(notes(list, [trip, budget('Food', 1000, ['food'])], '2026-12', today, 1, false).filter(n => n.kind === 'budget-projection' && n.budgetName === 'Food')).toEqual([]);
+    });
+    it('does not call an entry pinned to another month within budget', () => {
+        const pinned = { ...tx('2026-11-05', 700), budgetId: 'Old' };
+        const wrap = monthWrap([pinned, tx('2026-11-06', 100)], [budget('Food', 5000, ['food'], '2026-11'), budget('Old', 5000, ['food'], '2026-10')], '2026-11', 1);
+        expect(wrap?.withinBudgets).toBe(100);
+    });
+    it('still points out a large entry when categories are shown elsewhere', () => {
+        const list = [
+            ...['a', 'b', 'c'].flatMap(c => [tx('2026-11-03', 1000, c), tx('2026-12-03', 2000, c)]),
+            tx('2026-12-04', 9000, 'd', 'expense', 'Laptop'),
+        ];
+        expect(notes(list, [], '2026-12', today, 1, false)).toMatchObject([{ description: 'Laptop' }]);
+    });
+});
+
 describe('monthWrap', () => {
     it('summarises a finished month', () => {
         const wrap = monthWrap(

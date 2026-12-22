@@ -104,6 +104,15 @@ describe('assistant actions', () => {
         expect(vi.mocked(store.updateTransaction).mock.calls).toEqual([[pinned, { quiet: true }]]);
     });
 
+    it('keeps a budget’s categories when only its amount changes', async () => {
+        const budget: Budget = { id: 'b1', name: 'Food', amount: 100, categoryIds: ['food'], timelineType: 'monthly', month: '2026-12' };
+        const store = makeStore({ budgets: [budget] });
+        const p = propose({ kind: 'set_budget', budgetId: 'b1', name: 'Food', amount: 200, categoryIds: [], month: null, startDate: null, endDate: null }, store, new Refs(), fmt);
+        expect(p.detail).toMatch(/Food/);
+        await apply(p, store);
+        expect(store.saveBudget).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1', amount: 200, categoryIds: ['food'] }), { quiet: true });
+    });
+
     it('reports a failed mutation with no undo', async () => {
         const store = makeStore({ addTransaction: vi.fn(async () => false) });
         const p = propose({ kind: 'add_transaction', type: 'expense', amount: 300, description: 'Lunch', categoryId: 'food', date: '2026-12-11' }, store, new Refs(), fmt);

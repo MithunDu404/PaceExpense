@@ -173,3 +173,56 @@ test('an entry needs an amount above zero', async ({ page }) => {
   await expect(form).toBeVisible();
   await expect(page.getByText('Nothing logged yet')).toBeVisible();
 });
+
+test('an entry deleted elsewhere is not brought back by saving it', async ({ page }) => {
+  await addEntry(page, '40', 'Short lived');
+  await page.getByRole('table', { name: 'Transactions' }).getByText('Short lived').click();
+  const form = page.getByRole('dialog', { name: 'Edit entry' });
+  await expect(form).toBeVisible();
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const open = indexedDB.open('pace_local_db');
+    open.onsuccess = () => {
+      const tx = open.result.transaction('transactions', 'readwrite');
+      tx.objectStore('transactions').clear();
+      tx.oncomplete = () => resolve();
+    };
+  }));
+  await form.getByLabel(/^Amount/).fill('50');
+  await form.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText(/deleted somewhere else/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Nothing logged yet')).toBeVisible();
+});
+
+test('backups made before they had an owner stay, and another account’s are left alone', async ({ page }) => {
+  await withFilePicker(page);
+  await addEntry(page, '40', 'Precious');
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Choose a file' }).click();
+  await expect(page.getByText(/^Backing up to pace-backup.json/)).toBeVisible();
+  const stored = (asBefore: boolean) => page.evaluate(change => new Promise<{ owners: (string | undefined)[]; files: string[] }>(resolve => {
+    const open = indexedDB.open('pace_backups');
+    open.onsuccess = () => {
+      const tx = open.result.transaction(['snapshots', 'handles'], 'readwrite');
+      const [snapshots, handles] = [tx.objectStore('snapshots'), tx.objectStore('handles')];
+      const rows = snapshots.getAll();
+      const files = handles.getAll();
+      files.onsuccess = () => {
+        if (!change) return;
+        handles.clear();
+        handles.put({ ...files.result[0], key: 'auto' });
+        for (const row of rows.result) snapshots.put({ ...row, userId: undefined });
+        snapshots.put({ ...rows.result[0], id: 1000, userId: 'someone-else' });
+      };
+      tx.oncomplete = () => {
+        open.result.close();
+        resolve({ owners: rows.result.map(r => r.userId), files: files.result.map(f => f.key) });
+      };
+    };
+  }), asBefore);
+  await expect.poll(async () => (await stored(false)).owners).toEqual(['local-user']);
+  await stored(true);
+  await page.reload();
+  await expect(page.getByText('Writes pace-backup.json now.')).toBeVisible();
+  expect(await stored(false)).toEqual({ owners: ['local-user', 'someone-else'], files: ['local-user'] });
+});

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { Agent, Json, Reply, Store, ToolInfo } from '@/agent/contract';
+import { onlyChanged } from '@/agent/changes';
+import type { Agent, Json, Reply, Store, ToolInfo, UserData } from '@/agent/contract';
 import cardHtml from '@/agent/card.html?raw';
 import { AgentError, buildCtx, type Ctx } from '@/agent/context';
 import { budgetsFor, compare, overview, recentChanges, search } from '@/agent/reads';
@@ -202,15 +203,18 @@ const undoProblem = {
     unauthorized: KEY_GONE,
 };
 
-async function load(store: Store, now: Date): Promise<Ctx> {
+const MOVED_ON = 'Nothing was saved, because the same data kept changing somewhere else. Try once more.';
+const TRIES = 3;
+
+async function load(store: Store, now: Date): Promise<{ ctx: Ctx; data: UserData }> {
     const snapshot = await store.snapshot();
     if (!snapshot) throw new AgentError(KEY_GONE);
-    return buildCtx(snapshot, now);
+    return { ctx: buildCtx(snapshot, now), data: snapshot.data };
 }
 
 async function undo(args: unknown, store: Store, now: Date): Promise<object> {
     const { change } = undoInput.parse(args ?? {});
-    const ctx = await load(store, now);
+    const { ctx } = await load(store, now);
     const target = change ? ctx.changes.find(c => c.id === change.trim()) : ctx.changes.find(c => !c.undone);
     if (change && !target) throw new AgentError(`No recent change has the id "${change}". Use recent_changes to see them.`);
     if (target?.undone) throw new AgentError(`"${target.summary}" was already undone.`);
@@ -222,19 +226,23 @@ async function undo(args: unknown, store: Store, now: Date): Promise<object> {
 
 type Outcome = { reply: object } & Pick<Reply, 'card' | 'change'>;
 
-async function runTool(name: string, args: unknown, store: Store, now: Date): Promise<Outcome> {
+async function runTool(name: string, args: unknown, store: Store, now: Date, tries = TRIES): Promise<Outcome> {
     if (name === UNDO.name) return { reply: await undo(args, store, now) };
     const def = TOOLS[name];
     if (!def) throw new AgentError(`There is no tool called "${name}".`);
     const input = def.input.parse(args ?? {});
-    const ctx = await load(store, now);
+    const { ctx, data } = await load(store, now);
     if (def.read) {
         const found = def.read(ctx, input);
         return def.card === 'only' ? { reply: {}, card: found as Json } : { reply: found };
     }
     const plan = def.write!(ctx, input);
     if ('ask' in plan) return { reply: { confirm: plan.ask } };
-    const result = await store.commit({ ...plan.commit, tool: name });
+    const result = await store.commit({ ...plan.commit, changes: onlyChanged(plan.commit.changes, data), tool: name });
+    if (result.status === 'stale') {
+        if (tries === 1) throw new AgentError(MOVED_ON);
+        return runTool(name, args, store, now, tries - 1);
+    }
     if (result.status === 'unauthorized') throw new AgentError(KEY_GONE);
     if (result.status === 'duplicate') {
         return { reply: { alreadySaved: result.summary, notes: ['The same request was saved a moment ago, so it was not saved again. Only if the user says it happened twice, call again with repeat: true.'] } };

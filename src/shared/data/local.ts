@@ -3,7 +3,7 @@ import { newestFirst } from '@/shared/lib/days';
 import { roundMoney } from '@/shared/lib/money';
 import { swapCategory } from '@/shared/lib/budgets';
 import { clampStartDay } from '@/shared/lib/cycle';
-import { checkRestoreAmounts, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, type DataLayer, type RestoreData, type UserData } from '@/shared/data/types';
+import { checkRestoreAmounts, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, ENTRY_GONE, type DataLayer, type RestoreData, type UserData } from '@/shared/data/types';
 import {
     localDb, type LocalBudgetRow, type LocalCategoryRow, type LocalGoalRow, type LocalSettingsRow, type LocalTransactionRow,
 } from '@/shared/data/schema';
@@ -153,8 +153,11 @@ export async function addTransactions(userId: string, transactions: Transaction[
 export async function saveTransactions(userId: string, transactions: Transaction[]): Promise<void> {
     await localDb.transaction('rw', localDb.transactions, async () => {
         const existing = await localDb.transactions.bulkGet(transactions.map(t => t.id));
-        const now = new Date().toISOString();
-        await localDb.transactions.bulkPut(transactions.map((t, i) => transactionRow(userId, t, existing[i]?.createdAt ?? now)));
+        await localDb.transactions.bulkPut(transactions.map((t, i) => {
+            const row = existing[i];
+            if (!row) throw new Error(ENTRY_GONE);
+            return transactionRow(userId, t, row.createdAt);
+        }));
     });
 }
 
@@ -206,6 +209,14 @@ export async function saveBudget(userId: string, budget: Budget): Promise<void> 
         endDate: budget.endDate ?? null,
         createdAt: existing?.createdAt ?? new Date().toISOString(),
     });
+}
+
+export async function addBudgets(userId: string, budgets: Budget[]): Promise<void> {
+    const now = Date.now();
+    await localDb.budgets.bulkAdd(budgets.map((b, i) => ({
+        id: b.id, userId, name: b.name, categoryIds: b.categoryIds, amount: roundMoney(b.amount), month: b.month,
+        timelineType: b.timelineType, startDate: b.startDate ?? null, endDate: b.endDate ?? null, createdAt: new Date(now + i).toISOString(),
+    })));
 }
 
 export async function deleteBudget(userId: string, id: string): Promise<void> {
@@ -315,6 +326,7 @@ const _dataLayerCheck: DataLayer = {
     saveCategory,
     deleteCategory,
     saveBudget,
+    addBudgets,
     deleteBudget,
     saveGoal,
     deleteGoal,

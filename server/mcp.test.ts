@@ -292,6 +292,94 @@ test('income switched off hides it everywhere', async () => {
   assert.match(await refusal('undo'), /nothing to undo/);
 });
 
+test('income switched off never leaves the database, nor can it be changed', async () => {
+  const { db, rpc, call, asMe } = await setup();
+  const [{ id }] = await asMe<{ id: string }>(`select id from transactions where type = 'income'`);
+  await call('update_entries', { ids: [id.slice(0, 8)], notes: 'December pay' });
+  await db.exec(`update agent_keys set show_income = false`);
+  const sent = JSON.stringify(await rpc('agent_snapshot', { p_key: KEY, p_known: null }));
+  assert.match(sent, /Swiggy dinner/);
+  assert.ok(!/60000|50000|2026-12-01|December pay/.test(sent), sent);
+
+  const commit = (changes: unknown[]) => rpc('agent_commit', { p_key: KEY, p_tool: 'x', p_summary: 'x', p_changes: changes });
+  for (const after of [{ amount: 1 }, { type: 'expense' }, null]) await assert.rejects(commit([{ table: 'transactions', id, after }]), /hidden/);
+  await assert.rejects(commit([{ table: 'settings', id: ME, after: { monthly_income_goal: 1 } }]), /hidden/);
+  assert.deepEqual(await rpc('agent_undo', { p_key: KEY }), { status: 'nothing' });
+
+  // Deleting a category still takes its hidden entries along, untouched otherwise.
+  await call('delete', { what: 'category', name: 'salary', moveTo: 'other', confirm: true });
+  const [pay] = await asMe<{ amount: string; description: string; category_id: string }>(`select amount, description, category_id from transactions where type = 'income'`);
+  assert.deepEqual({ ...pay, amount: Number(pay.amount) }, { amount: 60000, description: 'Salary', category_id: CATS.other });
+
+  await call('get_overview');
+  await db.exec(`update agent_keys set show_income = true`);
+  assert.match(await call('get_overview'), /^income: 60000$/m);
+});
+
+test('two changes at the same moment both count', async () => {
+  const { call, idOf, asMe } = await setup();
+  await call('save_goal', { name: 'Goa trip', target: 20000, deadline: '2027-06-01' });
+  await Promise.all([call('save_goal', { name: 'goa', addAmount: 100 }), call('save_goal', { name: 'goa', addAmount: 250 })]);
+  assert.equal(Number((await asMe<{ a: string }>('select current_amount as a from goals'))[0].a), 350);
+
+  const id = await idOf('uber');
+  await Promise.all([call('update_entries', { ids: [id], amount: 150 }), call('update_entries', { ids: [id], notes: 'airport' })]);
+  const [row] = await asMe<{ amount: string; notes: string }>(`select amount, notes from transactions where description = 'Uber'`);
+  assert.deepEqual([Number(row.amount), row.notes], [150, 'airport']);
+});
+
+test('undo leaves what it added alone once a tag or a budget category was added to it', async () => {
+  const { call, refusal, asMe } = await setup();
+  await call('add_entries', { entries: [{ amount: 90, description: 'Chai', kind: 'food', tags: ['work'] }] });
+  await asMe(`update transactions set tags = '{work,client}' where description = 'Chai'`);
+  assert.match(await refusal('undo'), /edited since/);
+  await call('save_budgets', { budgets: [{ name: 'Transport', amount: 2000 }] });
+  await asMe(`update budgets set category_ids = category_ids || '${CATS.other}'::uuid where name = 'Transport'`);
+  assert.match(await refusal('undo'), /edited since/);
+});
+
+test('a backup from another account goes in whole, and leaves that account alone', async () => {
+  const { db, asMe } = await setup();
+  const [{ d }] = await asMe<{ d: Record<string, unknown[]> }>(`select jsonb_build_object(
+    'categories', (select jsonb_agg(to_jsonb(c) - 'user_id') from categories c),
+    'budgets', (select jsonb_agg(to_jsonb(b) - 'user_id') from budgets b),
+    'transactions', (select jsonb_agg(to_jsonb(t) - 'user_id' || jsonb_build_object('budget_id', 'bbbbbbbb-0000-4000-8000-000000000001')) from transactions t),
+    'goals', '[]'::jsonb, 'settings', (select jsonb_agg(to_jsonb(s) - 'user_id') from settings s)) as d`);
+  await db.transaction(async (tx) => {
+    await tx.exec(`set local role authenticated; set local "request.jwt.claim.sub" = '${OTHER}'`);
+    await tx.query('select restore_user_data($1)', [JSON.stringify(d)]);
+  });
+  const { rows } = await db.query(`select t.description, c.name as category, b.name as budget, c.id = any (b.category_ids) as counted
+    from transactions t join categories c on c.id = t.category_id and c.user_id = t.user_id join budgets b on b.id = t.budget_id and b.user_id = t.user_id
+    where t.user_id = '${OTHER}' order by t.amount`);
+  assert.deepEqual(rows, [
+    { description: 'Uber', category: 'Transport', budget: 'Food', counted: false },
+    { description: 'Swiggy lunch', category: 'Food & Dining', budget: 'Food', counted: true },
+    { description: 'Swiggy dinner', category: 'Food & Dining', budget: 'Food', counted: true },
+    { description: 'Salary', category: 'Salary', budget: 'Food', counted: false },
+  ]);
+  assert.equal((await asMe('select 1 from transactions')).length, 4);
+
+  // Into the same account, ids stay.
+  await asMe('select restore_user_data($1)', [JSON.stringify(d)]);
+  const ids = await asMe<{ id: string }>('select id from transactions');
+  assert.deepEqual(ids.map((r) => r.id).sort(), (d.transactions as { id: string }[]).map((t) => t.id).sort());
+});
+
+test('deleting or changing several entries is all or nothing, and only mine', async () => {
+  const { db, asMe } = await setup();
+  const { rows } = await db.query<{ id: string }>('select id from transactions');
+  const mine = await asMe<{ t: { id: string; description: string } }>(`select to_jsonb(t) - 'user_id' as t from transactions t`);
+  const renamed = mine.map(({ t }) => ({ ...t, description: 'New name' }));
+  await assert.rejects(asMe('select change_entries($1)', [JSON.stringify([...renamed, { ...renamed[0], id: ME }])]), /deleted somewhere else/);
+  assert.equal((await asMe(`select 1 from transactions where description = 'New name'`)).length, 0);
+  await asMe('select change_entries($1)', [JSON.stringify(renamed)]);
+  assert.equal((await asMe(`select 1 from transactions where description = 'New name'`)).length, 4);
+
+  await asMe('select delete_entries($1)', [rows.map((r) => r.id)]);
+  assert.deepEqual((await db.query('select description from transactions')).rows, [{ description: 'Not mine' }]);
+});
+
 test('a bad change in a batch saves nothing', async () => {
   const { db } = await setup();
   const before = await db.query('select * from transactions order by id');
@@ -563,4 +651,13 @@ test('the script for a live database makes what schema.sql has', async () => {
     await tx.exec('set local role anonymous');
     await tx.query('select * from agent_codes');
   }), /permission denied/);
+});
+
+test('the script with the December fixes makes what schema.sql has', async () => {
+  const db = await (await fresh).clone() as PGlite;
+  const functions = async () => (await db.query(`select p.oid::regprocedure::text as name, replace(pg_get_functiondef(p.oid), chr(13), '') as code, proacl::text as rights
+    from pg_proc p where pronamespace = 'public'::regnamespace order by 1`)).rows;
+  const wanted = await functions();
+  await db.exec(fs.readFileSync(new URL('../db/2026-12-safer-changes.sql', import.meta.url), 'utf8'));
+  assert.deepEqual(await functions(), wanted);
 });

@@ -17,7 +17,7 @@ export const actionSchema = z.discriminatedUnion('kind', [
         budgetId: z.string().nullable().default(null).describe('id of an existing budget to change, or null for a new one'),
         name: z.string(),
         amount: money,
-        categoryIds: z.array(z.string()).default([]),
+        categoryIds: z.array(z.string()).default([]).describe('leave empty to keep the categories of a budget being changed'),
         month: z.string().nullable().default(null).describe('yyyy-MM budgeting month for a monthly budget; null with dates for a custom range'),
         startDate: day.nullable().default(null),
         endDate: day.nullable().default(null),
@@ -120,7 +120,7 @@ export function propose(action: Action, store: Store, refs: Refs, fmt: (n: numbe
                         : custom && !(isDay(startDate) && isDay(endDate) && startDate! <= endDate!) ? 'The dates are not valid.'
                             : !custom && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? 'The month is not valid.' : null;
             const when = problem ? '' : custom ? `${nice(startDate!)} – ${nice(endDate!)}` : format(parseISO(`${month}-01`), 'MMMM yyyy');
-            const cats = action.categoryIds.map(catName).filter(Boolean).join(', ');
+            const cats = categoriesOf(action, existing).map(catName).filter(Boolean).join(', ');
             return { ...base, problem, title: `${existing ? 'Change' : 'New'} budget · ${action.name} · ${fmt(action.amount)}`, detail: [when, cats].filter(Boolean).join(' · ') };
         }
         case 'delete_budget': {
@@ -166,6 +166,10 @@ function timelineOf(a: Extract<Action, { kind: 'set_budget' }>, existing: Budget
         : { month: null, startDate: existing.startDate ?? null, endDate: existing.endDate ?? null };
 }
 
+/** Models leave the categories out when only the amount changes, so none given means the same as before. */
+const categoriesOf = (a: Extract<Action, { kind: 'set_budget' }>, existing: Budget | undefined) =>
+    (a.categoryIds.length || !existing ? a.categoryIds : existing.categoryIds);
+
 const PALETTE = ['#e07a3f', '#3f8ae0', '#3fb87a', '#b05fd6', '#d6a23f', '#d65f7a', '#5fc4d6', '#8a8f3f'];
 
 /** Applies one proposal through the app's own mutations (so caches, budgets
@@ -200,8 +204,9 @@ export async function apply(p: Proposal, store: Store): Promise<(() => Promise<b
         case 'set_budget': {
             const prev = a.budgetId ? store.budgets.find(b => b.id === a.budgetId) : undefined;
             const { month, startDate, endDate } = timelineOf(a, prev);
-            const categoryIds = a.categoryIds.map(c => findCategory(store, c)?.id).filter(c => c !== undefined);
-            if (categoryIds.length < a.categoryIds.length || (a.budgetId && !prev)) return null;
+            const named = a.categoryIds.map(c => findCategory(store, c)?.id).filter(c => c !== undefined);
+            if (named.length < a.categoryIds.length || (a.budgetId && !prev)) return null;
+            const categoryIds = categoriesOf({ ...a, categoryIds: named }, prev);
             const next: Budget = {
                 id: prev?.id ?? crypto.randomUUID(),
                 name: a.name.trim(),

@@ -29,6 +29,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     cycleStartDay: 1,
 };
 
+export const ENTRY_GONE = 'It was deleted somewhere else, so there is nothing to change.';
+
 export interface RestoreData {
     transactions: Transaction[];
     categories: Category[];
@@ -88,6 +90,7 @@ export interface DataLayer {
     loadUserData(userId: string, known: number | null): Promise<UserData | null>;
     /** What to show while the first read is on its way; null where reading is already instant. */
     savedCopy: SavedCopy | null;
+    /** Changes an entry that is there. Fails when it was deleted meanwhile, instead of bringing it back. */
     saveTransaction(userId: string, transaction: Transaction): Promise<void>;
     /** New entries in one go: all or none. The last one counts as the newest. */
     addTransactions(userId: string, transactions: Transaction[]): Promise<void>;
@@ -98,6 +101,8 @@ export interface DataLayer {
     /** Its entries, budgets and goals move to another category, or go on without one. */
     deleteCategory(userId: string, id: string, moveTo?: string): Promise<void>;
     saveBudget(userId: string, budget: Budget): Promise<void>;
+    /** New budgets in one go: all or none, in this order. */
+    addBudgets(userId: string, budgets: Budget[]): Promise<void>;
     deleteBudget(userId: string, id: string): Promise<void>;
     saveGoal(userId: string, goal: Goal): Promise<void>;
     deleteGoal(userId: string, id: string): Promise<void>;

@@ -78,12 +78,7 @@ const resetPassword = (email: string, code: string, password: string) => attempt
 const changePassword = (current: string, next: string) => attempt(() => authRequest('change-password', { currentPassword: current, newPassword: next }));
 
 // This device only: signing out on the laptop must not sign the phone out.
-const signOut = async () => {
-    const problem = await attempt(signOutHere);
-    // The next person on this device must not use this one's keys.
-    if (!problem) setAiConfig({ openrouterKey: '', deepgramKey: '', geminiKey: '' });
-    return problem;
-};
+const signOut = () => attempt(signOutHere);
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
@@ -105,6 +100,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 // Drop the signed-out user's cached finances and chat so they
                 // don't linger in memory on a shared device.
                 queryClient.clear();
+                // Nor may the next person use this one's keys.
+                setAiConfig({ openrouterKey: '', deepgramKey: '', geminiKey: '' });
                 savedCopy.clear().catch(err => console.error('Could not remove the copy on this device:', err));
             }
             // Checked all the time; the user object changes only when the person does.

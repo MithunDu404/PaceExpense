@@ -78,7 +78,7 @@ export function usePaceModel(): PaceModel {
         for (const t of monthTx) {
             if (t.type === 'income') continue;
             expenses.push(t.amount);
-            const budgetId = resolveTransactionBudget(t, monthBudgets, startDay);
+            const budgetId = resolveTransactionBudget(t, budgets, startDay);
             if (!budgetId || !budgetIds.has(budgetId)) continue;
             spentByBudget.set(budgetId, addMoney(spentByBudget.get(budgetId) ?? 0, t.amount));
             const d = dayNumber(t.date) - firstDay;

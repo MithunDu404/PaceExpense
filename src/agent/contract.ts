@@ -27,6 +27,8 @@ export interface Change {
   table: 'transactions' | 'categories' | 'budgets' | 'goals' | 'settings';
   id: string;
   after: Json | null;
+  /** What the changed fields held when the change was worked out. The database refuses it if they moved on. */
+  was?: Json;
 }
 
 export interface Commit {
@@ -38,7 +40,8 @@ export interface Commit {
 }
 
 export interface CommitResult {
-  status: 'ok' | 'duplicate' | 'unauthorized';
+  /** 'stale': the data changed since it was read, so nothing was saved. */
+  status: 'ok' | 'duplicate' | 'stale' | 'unauthorized';
   id?: string;
   summary?: string;
 }
