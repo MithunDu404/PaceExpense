@@ -1,7 +1,8 @@
 # Design research synthesis (2026-12-10)
 
-Source: the five reports in `reports/`. This file records what they agree on, where they
-conflict, and the build sequence. Read this before any redesign work.
+Distilled from five research reports, removed from the repo on 2026-12-22 (last in commit
+`91d6cc9`, `design-research/reports/`). This file records what they agreed on, where they
+conflicted, and the build sequence. `DESIGN.md` is what applies now.
 
 ## Consensus (4–5 reports agree)
 

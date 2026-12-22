@@ -172,25 +172,9 @@ Target ≥ 32 for Home and Insights, ≥ 28 for utility screens (they score thro
 | 7 | Motion | fade-ups, slow, no reduced motion | frequency rule, ≤220ms, reduced-motion safe |
 | 8 | Voice and states | greetings, vague errors, missing states | specific copy; empty, loading, offline, error designed |
 
-**Baseline, 2026-12-10** (sample data, 390×844): old Home 13, Spend 12, Plans 13.
-Prototypes: **A Instrument 29 (chosen)**, B Ledger 27, C Mix 31.
-**After Phase 1–2:** Home 30 (motion still undesigned, scored 2). Spend and Plans repaint
-onto the tokens but keep their card layouts until Phase 5 (about 18 each).
-**After Phases 4–7:** Home 33 (motion 4), Insights 32 (direct-labelled bars, ranked
-categories with same-day deltas, notes that stay quiet below threshold), Spend 29 (day groups
-on seams), Plan 29 (bullet bars with a today tick, goal pace). Remaining deduction: dark-mode Plan totals sit in a
-plain three-up readout.
-**After the Phase 4–5 second pass:** Spend 31 (filters behind one button with removable chips,
-sort, hover-only row actions on desktop), Plan 31 (row opens the editor, PaceMeter, month
-stepper, Left/Over readout), Categories 29 and Settings 29 (seamed sections, no tiles, danger
-as text not slabs), Insights 33 (two-column grid without margin hacks, equal bar tracks).
-Toggles: one Segmented with a sliding thumb that reads in both themes (superseded below).
-**Toggle and icon pass (2026-12-11):** `Segmented` has two looks. `tabs` (bare labels over a
-sliding 2px ink underline) switches what a page or sheet shows: the Add sheet's
-Expense/Income sits in the sheet header, Plan's Budgets/Goals sits on a seam, the
-transaction form and sign-in use it too. `pills` (no track or box: the chosen label sits on
-a soft ink pill that slides) replaces the boxed switch for settings and filters. Categories
-carry line icons in their own colour everywhere a mark or chip appears.
-**After the Phase 6–7 second pass:** motion scores 4 on every screen (exits, drag continuity,
-growing bars, reduced-motion fades); Home 35 (first-run setup on real data, one budget nudge,
-weekly check-in, pay-cycle header); Insights 34 and Plan 32 (pay cycles labelled by range).
+**Latest scores** (they started at 12–13 on 2026-12-10): Home 35, Insights 34, Plan 32, Spend 31,
+Categories 29, Settings 29.
+
+**Toggles:** `Segmented` has two looks. `tabs` (bare labels over a sliding 2px ink underline)
+switches what a page or sheet shows. `pills` (no track or box: the chosen label sits on a soft
+ink pill that slides) is for settings and filters.

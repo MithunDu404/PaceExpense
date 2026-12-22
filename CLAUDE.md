@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+@AGENTS.md
+
 ## Commands
 
 ```bash
@@ -320,7 +322,7 @@ Semantic utilities to use: `bg-canvas` / `bg-well` / `bg-surface` / `bg-raised` 
 `border-line-strong` (input borders, 3:1); `action` (the neutral high-contrast key);
 `accent` (signal orange, graphics only: Today needle, capture key, over-pace/over-budget,
 focus), `accent-ink` (its text-safe form) and `on-accent` (text on it); `income` (green);
-`expense` is ink on purpose (routine spending is never red); `warn`, `danger`.
+routine spending is plain ink on purpose, never red; `warn`, `danger`.
 The type scale is `text-hero`, `text-display`, `text-title-lg`, `text-title`, `text-body`,
 `text-label`, `text-micro`, `text-unit` — don't use raw Tailwind `text-sm`/`text-lg` for new
 work. `.unit-label` is the mono instrument label (dates, axis ticks); never for amounts.
@@ -328,24 +330,23 @@ work. `.unit-label` is the mono instrument label (dates, axis ticks); never for 
 The old `primary-*` / `surface-*` / `finance-*` ramps and `glass-panel` are gone; every
 component is on the semantic tokens. Don't reintroduce raw palette colours.
 
-**Primitives:** build from `src/shared/ui/` (import each from its own file, e.g. `@/shared/ui/Card`) — `Card`, `Button`,
-`Money`, `Stat`, `Progress`, `Field` (marks `optional` fields; needed ones carry no asterisk), `Input`/`Textarea`/`Select`/`PasswordInput` (44px tall below `lg`), `AmountField` (`large`: the boxless hero figure of a form), `DateField` (`DayChoice`: Today / Yesterday / another day), `CategoryPicker` (categories as one tap each, most used first), `choiceClass` (`ui/choice.ts`, the look of every tappable option in a form),
+**Primitives:** build from `src/shared/ui/` (import each from its own file, e.g. `@/shared/ui/Button`) — `Button`,
+`Money`, `Stat`, `Field` (marks `optional` fields; needed ones carry no asterisk), `Input`/`Textarea`/`Select`/`PasswordInput` (44px tall below `lg`), `AmountField` (`large`: the boxless hero figure of a form), `DayButton` and `DayChoice` (`ui/DateField.tsx`: the day in words, and Today / Yesterday / another day), `CategoryPicker` (categories as one tap each, most used first), `choiceClass` (`ui/choice.ts`, the look of every tappable option in a form),
 `Chip`, `CategoryMark`, `Sheet`, `Segmented`, `MonthStepper`, `PaceMeter` (spans only, so it
 can sit inside a row button; Home's envelopes and Plan share it), `EmptyState`, `Skeleton`.
 `Segmented` is the only toggle, and neither look draws a box or track. `variant="pills"`
 (default): bare labels, the chosen one on a soft `bg-ink/10` pill that slides; for settings
 and filters, sized to content (don't `fill` pills). `variant="tabs"`: bare labels over a sliding ink underline, for switching what a page
 or sheet shows (Plan, the Add sheet header via `Sheet`'s `heading` prop, the transaction form).
-`Stat` is an unboxed readout (seam + unit label + figure), not a tile; `dense` ones sit in a `flex flex-wrap gap-y-3` row
+`Stat` is an unboxed readout (seam + unit label + figure), not a tile; put them in a `flex flex-wrap gap-y-3` row
 so a long figure wraps instead of being cut. Amounts are typed into `AmountField` (text, never `type=number`). Categories render as
 `CategoryMark` (a Lucide line icon in the category colour inside a same-hue hairline outline,
 no fill) or `CategoryGlyph` (the bare coloured icon, for chips), never emoji. Colour goes
 through `categoryTone()`, which mixes it toward ink so it reads on both themes. The category `icon` column holds a key from
 `shared/lib/categoryIcon.ts` (picked in the category form; seeds use keys). Older rows hold
 emoji there, so the name picks the icon (`categoryIconKey`), and the two-letter code is the
-fallback when nothing fits. Pass `icon` and `name` to every mark. `Card` is the card
-primitive — flat (border only) by default; `raised` is the one real shadow, reserved for
-genuinely floating surfaces. Compose classes with `cn()` from `src/shared/lib/cn.ts`.
+fallback when nothing fits. Pass `icon` and `name` to every mark. There is no card primitive;
+the one shadow (`shadow-raised`) is for genuinely floating surfaces. Compose classes with `cn()` from `src/shared/lib/cn.ts`.
 
 **Currency:** render amounts through `<Money>` (or `useFormatCurrency()` when you need a raw
 string). `Money` uses `formatMoneyParts`: locale grouping, a true minus (U+2212), tabular

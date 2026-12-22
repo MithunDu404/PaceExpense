@@ -82,7 +82,7 @@ src/
 │   ├── dashboard/  transactions/  capture/  plans/  analytics/
 │   ├── assistant/  categories/  settings/  auth/  agent-sign-in/
 ├── shared/
-│   ├── ui/           # Design-system primitives (Card, Money, Sheet, PaceMeter, …)
+│   ├── ui/           # Design-system primitives (Money, Sheet, PaceMeter, …)
 │   ├── context/      # Auth, app data, backups, theme
 │   ├── data/         # Data layer: Neon (cloud.ts) and Dexie (local.ts)
 │   ├── lib/          # Money, budgets, pay cycle, insights, parsing, sign-in
