@@ -114,18 +114,12 @@ export async function addTransactions(userId: string, transactions: Transaction[
     ))));
 }
 
-export async function saveTransactions(userId: string, transactions: Transaction[]): Promise<void> {
-    await run('Saving entries', save('transactions', transactions.map(t => ({ user_id: userId, ...fromTransaction(t) }))));
+export async function saveTransactions(_userId: string, transactions: Transaction[]): Promise<void> {
+    await run('Saving entries', rpc('change_entries', { p_rows: transactions.map(fromTransaction) }));
 }
 
-// The ids travel in the address, which has a length limit.
-const IDS_PER_REQUEST = 100;
-
-export async function deleteTransactions(userId: string, ids: string[]): Promise<void> {
-    for (let i = 0; i < ids.length; i += IDS_PER_REQUEST) {
-        const some = ids.slice(i, i + IDS_PER_REQUEST).join(',');
-        await run('Deleting entries', remove('transactions', { id: `in.(${some})`, user_id: `eq.${userId}` }));
-    }
+export async function deleteTransactions(_userId: string, ids: string[]): Promise<void> {
+    await run('Deleting entries', rpc('delete_entries', { p_ids: ids }));
 }
 
 // ─── Categories ───────────────────────────────────────────────────────────
