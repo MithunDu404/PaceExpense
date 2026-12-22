@@ -117,18 +117,6 @@ body {
   }
 }
 
-/* Amounts are typed or keyed, never nudged by one: drop the native steppers. */
-input[type='number']::-webkit-inner-spin-button,
-input[type='number']::-webkit-outer-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-
-input[type='number'] {
-  -moz-appearance: textfield;
-  appearance: textfield;
-}
-
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

@@ -9,8 +9,6 @@ const STORAGE_KEY = 'pace-theme';
 interface ThemeContextType {
     /** What the user picked: 'system' means "follow the OS". */
     preference: ThemePreference;
-    /** What's actually painted right now. */
-    resolvedTheme: ResolvedTheme;
     setPreference: (pref: ThemePreference) => void;
 }
 
@@ -68,7 +66,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         else document.startViewTransition(swap);
     }, []);
 
-    const value = useMemo(() => ({ preference, resolvedTheme, setPreference }), [preference, resolvedTheme, setPreference]);
+    const value = useMemo(() => ({ preference, setPreference }), [preference, setPreference]);
 
     return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

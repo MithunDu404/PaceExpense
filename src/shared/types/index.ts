@@ -58,10 +58,3 @@ export interface Goal {
     createdAt: string; // ISO timestamp
     updatedAt: string; // ISO timestamp
 }
-
-export interface MonthlyStats {
-    month: string;
-    totalIncome: number;
-    totalExpense: number;
-    balance: number;
-}

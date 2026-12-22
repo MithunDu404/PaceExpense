@@ -131,9 +131,9 @@ export function AnalyticsPage() {
 
                     <div>
                         <div className="flex flex-wrap gap-y-3">
-                            <Stat dense label="In" tone="income" value={<Money amount={wrap.income} masked={isIncomeLocked} trimZero />} />
-                            <Stat dense label="Out" value={<Money amount={wrap.spent} trimZero />} />
-                            <Stat dense label="Kept" value={isIncomeLocked ? <Money amount={0} masked /> : wrap.keptPct === null ? '—' : formatPercent(wrap.keptPct)} />
+                            <Stat label="In" tone="income" value={<Money amount={wrap.income} masked={isIncomeLocked} trimZero />} />
+                            <Stat label="Out" value={<Money amount={wrap.spent} trimZero />} />
+                            <Stat label="Kept" value={isIncomeLocked ? <Money amount={0} masked /> : wrap.keptPct === null ? '—' : formatPercent(wrap.keptPct)} />
                         </div>
                         <p className="mt-3 text-label text-ink-faint">
                             {comparison.before > 0 ? (

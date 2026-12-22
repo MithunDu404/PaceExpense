@@ -1,19 +1,9 @@
-import { type ForwardRefExoticComponent, type InputHTMLAttributes, type RefAttributes, forwardRef } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
-import { Input } from '@/shared/ui/Input';
 import { dayFromNumber, dayKey, dayNumber } from '@/shared/lib/days';
 import { cn } from '@/shared/lib/cn';
 import { useToday } from '@/shared/hooks/useToday';
 import { choiceClass } from '@/shared/ui/choice';
-
-type DateFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>;
-
-export const DateField: ForwardRefExoticComponent<DateFieldProps & RefAttributes<HTMLInputElement>> = forwardRef(
-    function DateField(props, ref) {
-        return <Input ref={ref} type="date" {...props} />;
-    },
-);
 
 /** A day as words ("Today", "Yesterday", "13 Dec") that opens the device's own
  * date picker, for forms where the day is nearly always today. */

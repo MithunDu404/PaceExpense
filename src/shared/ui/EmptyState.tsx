@@ -1,17 +1,15 @@
 import { type ReactNode } from 'react';
-import { cn } from '@/shared/lib/cn';
 
 interface EmptyStateProps {
     icon?: ReactNode;
     title: string;
     description?: string;
     action?: ReactNode;
-    className?: string;
 }
 
-export function EmptyState({ icon, title, description, action, className }: EmptyStateProps) {
+export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
     return (
-        <div className={cn('flex flex-col items-center justify-center text-center py-12 px-6', className)}>
+        <div className="flex flex-col items-center justify-center text-center py-12 px-6">
             {icon && (
                 <div className="w-11 h-11 rounded-lg bg-raised border border-line flex items-center justify-center text-ink-faint mb-4">
                     {icon}

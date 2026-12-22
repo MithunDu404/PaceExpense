@@ -22,8 +22,8 @@ describe('same-day comparisons', () => {
     });
     it('ranks categories with their same-span baseline', () => {
         expect(categoryRanks(history, '2026-12', today, 1)).toEqual([
-            { categoryId: 'food', spent: 1500, before: 1000, share: 1500 / 2100 },
-            { categoryId: 'travel', spent: 600, before: 0, share: 600 / 2100 },
+            { categoryId: 'food', spent: 1500, before: 1000 },
+            { categoryId: 'travel', spent: 600, before: 0 },
         ]);
     });
     it('compares pay cycles day for day when the month starts on payday', () => {
@@ -54,8 +54,7 @@ describe('lastWeekReview', () => {
             tx('2026-11-30', 400), tx('2026-12-06', 100, 'travel'), tx('2026-12-07', 999),
             tx('2026-11-23', 250), tx('2026-11-29', 50),
         ], today);
-        expect(review).toMatchObject({ spent: 500, before: 300, topCategoryId: 'food', topSpent: 400 });
-        expect(review.from).toEqual(new Date(2026, 10, 30));
+        expect(review).toEqual({ spent: 500, before: 300 });
     });
 });
 
@@ -101,8 +100,8 @@ describe('monthWrap', () => {
             '2026-11', 1,
         );
         expect(wrap).toEqual({
-            month: '2026-11', spent: 24000, income: 50000, keptPct: 52, budgeted: 5000, withinBudgets: 2000,
-            topCategoryId: 'rent', topSpent: 22000,
+            spent: 24000, income: 50000, keptPct: 52, budgeted: 5000, withinBudgets: 2000,
+            topCategoryId: 'rent',
         });
     });
 });

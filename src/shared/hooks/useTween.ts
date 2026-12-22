@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { usePrefersReducedMotion } from '@/shared/hooks/usePrefersReducedMotion';
 
 /** Rolls a displayed figure toward `value` when it changes (not on first paint),
  * in whole cents, easing out. With reduced motion it jumps straight there. */
 export function useTween(value: number, duration = 420) {
-    const reduced = usePrefersReducedMotion();
     const [shown, setShown] = useState(value);
     const from = useRef(value);
 
     useEffect(() => {
         const start = from.current;
-        if (reduced || start === value) {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || start === value) {
             from.current = value;
             const raf = requestAnimationFrame(() => setShown(value));
             return () => cancelAnimationFrame(raf);
@@ -27,7 +25,7 @@ export function useTween(value: number, duration = 420) {
         };
         raf = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(raf);
-    }, [value, reduced, duration]);
+    }, [value, duration]);
 
     return shown;
 }

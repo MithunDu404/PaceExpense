@@ -11,13 +11,11 @@ interface AmountFieldProps {
     value: string;
     onChange: (value: string) => void;
     placeholder?: string;
-    autoFocus?: boolean;
     required?: boolean;
     /** The form's hero figure: large, with no box (TransactionModal). */
     large?: boolean;
     /** Colours a large figure as income. */
     income?: boolean;
-    className?: string;
 }
 
 /** Digits with at most one point and two decimals, or null when it can't be an amount. */
@@ -28,7 +26,7 @@ function clean(typed: string, decimalComma: boolean): string | null {
 
 /** A text field on purpose: type=number changes the amount when the mouse
  * wheel moves over it, and hides what was typed when it can't read it. */
-export function AmountField({ value, onChange, large, income, className, placeholder = '0', ...rest }: AmountFieldProps) {
+export function AmountField({ value, onChange, large, income, placeholder = '0', ...rest }: AmountFieldProps) {
     const { settings } = useApp();
     const decimalComma = formatMoneyParts(0.5, settings.currency).fraction.startsWith(',');
     const change = (typed: string) => {
@@ -37,7 +35,7 @@ export function AmountField({ value, onChange, large, income, className, placeho
     };
     if (large) {
         return (
-            <label className={cn('flex items-baseline gap-1 border-b border-line-strong has-[:focus]:border-ink pb-1 transition-colors', className)}>
+            <label className="flex items-baseline gap-1 border-b border-line-strong has-[:focus]:border-ink pb-1 transition-colors">
                 <span className={cn('text-[clamp(1.5rem,7vw,2rem)] leading-none', value ? (income ? 'text-income-ink' : 'text-ink-dim') : 'text-ink-faint')}>
                     {income && value ? '+' : ''}{settings.currencySymbol}
                 </span>
@@ -72,7 +70,7 @@ export function AmountField({ value, onChange, large, income, className, placeho
             leading={settings.currencySymbol}
             value={value}
             onChange={e => change(e.target.value)}
-            className={cn('num', settings.currencySymbol.length > 1 && 'pl-10', className)}
+            className={cn('num', settings.currencySymbol.length > 1 && 'pl-10')}
         />
     );
 }

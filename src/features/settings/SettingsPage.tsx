@@ -17,7 +17,6 @@ import { Segmented } from '@/shared/ui/Segmented';
 import { AmountField } from '@/shared/ui/AmountField';
 import { Sheet } from '@/shared/ui/Sheet';
 import { NewPasswordForm } from '@/features/auth/NewPasswordForm';
-import { OfflineAppCard } from '@/features/settings/OfflineAppCard';
 import { CycleStartPicker } from '@/features/settings/CycleStartPicker';
 import { BackupSection } from '@/features/settings/BackupSection';
 import { AiSection } from '@/features/settings/AiSection';
@@ -189,7 +188,6 @@ export function SettingsPage() {
                             <LogOut className="w-4 h-4" strokeWidth={1.75} /> Sign out
                         </Button>
                     </div>
-                    <div className="mt-4"><OfflineAppCard /></div>
                 </SettingsSection>
             )}
 

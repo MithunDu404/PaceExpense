@@ -15,7 +15,6 @@ interface SheetProps {
     children: ReactNode;
     /** Sticky action bar pinned to the bottom (never scrolls away). */
     footer?: ReactNode;
-    maxWidth?: string;
 }
 
 /** Matches --dur-slow, the exit animation's length in index.css. */
@@ -27,7 +26,7 @@ const FOCUSABLE_SELECTOR =
 /** The one modal/bottom-sheet primitive for the whole app: focus trap, focus
  * restore on close, Escape to close, backdrop click to close, and full
  * dialog semantics. Everything that used to hand-roll a modal moves here. */
-export function Sheet({ isOpen, onClose, title, heading, children, footer, maxWidth = 'max-w-lg' }: SheetProps) {
+export function Sheet({ isOpen, onClose, title, heading, children, footer }: SheetProps) {
     const panelRef = useRef<HTMLDivElement>(null);
     const backdropRef = useRef<HTMLDivElement>(null);
     const { mounted, closing } = usePresence(isOpen, EXIT_MS);
@@ -178,9 +177,8 @@ export function Sheet({ isOpen, onClose, title, heading, children, footer, maxWi
                 aria-label={shown.heading ? shown.title : undefined}
                 tabIndex={-1}
                 className={cn(
-                    'w-full bg-raised border border-line rounded-t-lg sm:rounded-lg shadow-raised flex flex-col max-h-[calc(100dvh-2.5rem)] min-h-0',
+                    'w-full max-w-lg bg-raised border border-line rounded-t-lg sm:rounded-lg shadow-raised flex flex-col max-h-[calc(100dvh-2.5rem)] min-h-0',
                     closing ? !draggedOut && 'animate-sheet-down sm:animate-scale-out' : 'animate-sheet-up sm:animate-scale-in',
-                    maxWidth,
                 )}
                 style={keyboard.inset ? { maxHeight: keyboard.visible - 8 } : undefined}
                 onClick={e => e.stopPropagation()}

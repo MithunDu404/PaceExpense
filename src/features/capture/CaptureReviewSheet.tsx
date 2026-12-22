@@ -14,7 +14,6 @@ import { Sheet } from '@/shared/ui/Sheet';
 import { Field } from '@/shared/ui/Field';
 import { Input, Select } from '@/shared/ui/Input';
 import { AmountField } from '@/shared/ui/AmountField';
-import { DateField } from '@/shared/ui/DateField';
 import { Button } from '@/shared/ui/Button';
 import { Segmented } from '@/shared/ui/Segmented';
 import { Chip } from '@/shared/ui/Chip';
@@ -229,13 +228,13 @@ export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureRe
                                     <div className="flex-1 min-w-0 space-y-1.5">
                                         <div className="flex flex-wrap items-center gap-1.5">
                                             {draft.source === 'ai' && (
-                                                <Chip size="sm">AI</Chip>
+                                                <Chip>AI</Chip>
                                             )}
                                             {draft.confidence === 'low' && (
-                                                <Chip tone="warn" size="sm">Check this one</Chip>
+                                                <Chip tone="warn">Check this one</Chip>
                                             )}
                                             {draft.isDuplicate && (
-                                                <Chip tone="danger" size="sm"><AlertTriangle className="w-3 h-3" />Possible duplicate</Chip>
+                                                <Chip tone="danger"><AlertTriangle className="w-3 h-3" />Possible duplicate</Chip>
                                             )}
                                         </div>
                                         {draft.sourceLine && (
@@ -276,7 +275,8 @@ export function CaptureReviewSheet({ isOpen, onClose, initialDrafts }: CaptureRe
                                         />
                                     </Field>
                                     <Field label="Date" htmlFor={`date-${draft.key}`}>
-                                        <DateField
+                                        <Input
+                                            type="date"
                                             id={`date-${draft.key}`}
                                             value={draft.date}
                                             onChange={(e) => updateDraft(draft.key, { date: e.target.value, budgetId: undefined })}

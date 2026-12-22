@@ -9,7 +9,6 @@ import { Button } from '@/shared/ui/Button';
 import { Field } from '@/shared/ui/Field';
 import { Input, Select } from '@/shared/ui/Input';
 import { AmountField } from '@/shared/ui/AmountField';
-import { DateField } from '@/shared/ui/DateField';
 import { Segmented } from '@/shared/ui/Segmented';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Sheet } from '@/shared/ui/Sheet';
@@ -163,9 +162,9 @@ export function GoalsPage() {
 
             {goals.length > 0 && (
                 <div className="flex flex-wrap gap-y-3">
-                    <Stat dense label="Saved" value={<Money amount={Math.round(totalSaved)} tone="income" trimZero />} />
-                    <Stat dense label="Target" value={<Money amount={Math.round(totalTarget)} trimZero />} />
-                    <Stat dense label="Reached" value={<span className="num">{completedCount}</span>} />
+                    <Stat label="Saved" value={<Money amount={Math.round(totalSaved)} tone="income" trimZero />} />
+                    <Stat label="Target" value={<Money amount={Math.round(totalTarget)} trimZero />} />
+                    <Stat label="Reached" value={<span className="num">{completedCount}</span>} />
                 </div>
             )}
 
@@ -320,7 +319,7 @@ export function GoalsPage() {
                                 );
                             })}
                         </div>
-                        <DateField id="goal-deadline" value={form.deadline} min={editingGoal ? undefined : format(today, 'yyyy-MM-dd')} onChange={e => setForm(f => ({ ...f, deadline: e.target.value }))} />
+                        <Input type="date" id="goal-deadline" value={form.deadline} min={editingGoal ? undefined : format(today, 'yyyy-MM-dd')} onChange={e => setForm(f => ({ ...f, deadline: e.target.value }))} />
                     </Field>
                     <Field label="Category" htmlFor="goal-category" optional hint="For your own reference.">
                         <Select id="goal-category" value={form.categoryId} onChange={e => setForm(f => ({ ...f, categoryId: e.target.value }))}>

@@ -9,7 +9,6 @@ import { Button } from '@/shared/ui/Button';
 import { Field } from '@/shared/ui/Field';
 import { Input, Select } from '@/shared/ui/Input';
 import { AmountField } from '@/shared/ui/AmountField';
-import { DateField } from '@/shared/ui/DateField';
 import { Segmented } from '@/shared/ui/Segmented';
 import { MonthStepper } from '@/shared/ui/MonthStepper';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -212,9 +211,9 @@ export function BudgetsPage() {
                 {visibleBudgets.length > 0 && (
                     <div>
                         <div className="flex flex-wrap gap-y-3">
-                            <Stat dense label="Budget" value={<Money amount={Math.round(totalBudget)} trimZero />} />
-                            <Stat dense label="Spent" value={<Money amount={Math.round(totalSpent)} trimZero />} />
-                            <Stat dense label={totalRemaining < 0 ? 'Over' : 'Left'} value={<Money amount={Math.abs(Math.round(totalRemaining))} trimZero />} tone={totalRemaining < 0 ? 'over' : 'neutral'} />
+                            <Stat label="Budget" value={<Money amount={Math.round(totalBudget)} trimZero />} />
+                            <Stat label="Spent" value={<Money amount={Math.round(totalSpent)} trimZero />} />
+                            <Stat label={totalRemaining < 0 ? 'Over' : 'Left'} value={<Money amount={Math.abs(Math.round(totalRemaining))} trimZero />} tone={totalRemaining < 0 ? 'over' : 'neutral'} />
                         </div>
                         {isCurrentMonth && (
                             <p className="mt-3 flex items-center gap-2 text-label text-ink-faint">
@@ -365,10 +364,10 @@ export function BudgetsPage() {
                             ) : (
                                 <div className="grid grid-cols-2 gap-3">
                                     <Field label="Starts" htmlFor="budget-start">
-                                        <DateField id="budget-start" value={form.startDate} onChange={e => setForm(f => ({ ...f, startDate: e.target.value }))} />
+                                        <Input type="date" id="budget-start" value={form.startDate} onChange={e => setForm(f => ({ ...f, startDate: e.target.value }))} />
                                     </Field>
                                     <Field label="Ends" htmlFor="budget-end" error={datesBackwards ? 'This is before it starts.' : undefined}>
-                                        <DateField id="budget-end" value={form.endDate} min={form.startDate} onChange={e => setForm(f => ({ ...f, endDate: e.target.value }))} />
+                                        <Input type="date" id="budget-end" value={form.endDate} min={form.startDate} onChange={e => setForm(f => ({ ...f, endDate: e.target.value }))} />
                                     </Field>
                                 </div>
                             )}

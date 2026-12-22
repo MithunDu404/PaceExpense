@@ -57,18 +57,16 @@ export interface CategoryRank {
     spent: number;
     /** Same span of the previous month (same day cutoff for the current month). */
     before: number;
-    share: number;
 }
 
 export function categoryRanks(transactions: Transaction[], month: string, today: Date, startDay: number): CategoryRank[] {
     const cut = cutoffDay(month, today, startDay);
     const now = spendIn(transactions, month, startDay, cut);
     const then = spendIn(transactions, prevMonth(month), startDay, cut);
-    const total = sumMoney(now.map(t => t.amount));
     const nowBy = sumByCategory(now);
     const thenBy = sumByCategory(then);
     return [...nowBy]
-        .map(([categoryId, spent]) => ({ categoryId, spent, before: thenBy.get(categoryId) ?? 0, share: total > 0 ? spent / total : 0 }))
+        .map(([categoryId, spent]) => ({ categoryId, spent, before: thenBy.get(categoryId) ?? 0 }))
         .sort((a, b) => b.spent - a.spent);
 }
 
@@ -116,13 +114,9 @@ export function weekCheckIn(transactions: Transaction[], today: Date): WeekCheck
 }
 
 export interface WeekReview {
-    /** Monday of last week. */
-    from: Date;
     spent: number;
     /** The week before it, Monday to Sunday. */
     before: number;
-    topCategoryId: string | null;
-    topSpent: number;
 }
 
 /** Last full week (Monday to Sunday) against the one before, for Home early in the week. */
@@ -133,14 +127,9 @@ export function lastWeekReview(transactions: Transaction[], today: Date): WeekRe
         const b = format(addDays(start, 6), 'yyyy-MM-dd');
         return transactions.filter(t => t.type === 'expense' && t.date.slice(0, 10) >= a && t.date.slice(0, 10) <= b);
     };
-    const last = week(from);
-    const top = [...sumByCategory(last)].sort((a, b) => b[1] - a[1])[0];
     return {
-        from,
-        spent: sumMoney(last.map(t => t.amount)),
+        spent: sumMoney(week(from).map(t => t.amount)),
         before: sumMoney(week(addDays(from, -7)).map(t => t.amount)),
-        topCategoryId: top?.[0] ?? null,
-        topSpent: top?.[1] ?? 0,
     };
 }
 
@@ -200,14 +189,12 @@ export function notes(transactions: Transaction[], budgets: Budget[], month: str
 }
 
 export interface MonthWrap {
-    month: string;
     spent: number;
     income: number;
     keptPct: number | null;
     budgeted: number | null;
     withinBudgets: number;
     topCategoryId: string | null;
-    topSpent: number;
 }
 
 export function monthWrap(transactions: Transaction[], budgets: Budget[], month: string, startDay: number): MonthWrap {
@@ -220,13 +207,11 @@ export function monthWrap(transactions: Transaction[], budgets: Budget[], month:
     const withinBudgets = sumMoney(spendList.filter(t => resolveTransactionBudget(t, monthBudgets, startDay)).map(t => t.amount));
     const top = categoryRanks(transactions, month, periodEnd(month, startDay), startDay)[0];
     return {
-        month,
         spent,
         income,
         keptPct: income > 0 ? Math.round((subtractMoney(income, spent) / income) * 100) : null,
         budgeted: monthBudgets.length ? sumMoney(monthBudgets.map(b => b.amount)) : null,
         withinBudgets: roundMoney(withinBudgets),
         topCategoryId: top?.categoryId ?? null,
-        topSpent: top?.spent ?? 0,
     };
 }

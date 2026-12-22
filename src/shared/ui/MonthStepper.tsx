@@ -11,15 +11,14 @@ interface MonthStepperProps {
     onChange: (month: string) => void;
     /** Latest month that can be reached (yyyy-MM); omit for no limit. */
     max?: string;
-    className?: string;
 }
 
 /** ‹ Dec 2026 › — one month at a time, the label announced as it changes. */
-export function MonthStepper({ month, startDay, onChange, max, className }: MonthStepperProps) {
+export function MonthStepper({ month, startDay, onChange, max }: MonthStepperProps) {
     const atMax = max !== undefined && month >= max;
     const arrow = 'h-10 w-10 lg:h-8 lg:w-8 inline-flex items-center justify-center rounded-md text-ink-dim hover:bg-raised hover:text-ink transition-colors disabled:opacity-30 disabled:pointer-events-none';
     return (
-        <div className={cn('inline-flex items-center', className)}>
+        <div className="inline-flex items-center">
             <button type="button" onClick={() => onChange(shiftPeriod(month, -1))} aria-label="Previous month" className={arrow}>
                 <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
             </button>

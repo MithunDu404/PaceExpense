@@ -73,8 +73,6 @@
   /* money: income is green; routine spending is ink, never red */
   --color-income: oklch(0.77 0.1 160);
   --color-income-ink: oklch(0.77 0.1 160);
-  --color-expense: oklch(0.925 0.006 85);
-  --color-expense-ink: oklch(0.925 0.006 85);
 
   --color-warn: oklch(0.8 0.12 85);
   --color-warn-ink: oklch(0.8 0.12 85);
@@ -115,8 +113,6 @@
 
     --color-income: oklch(0.47 0.09 160);
     --color-income-ink: oklch(0.47 0.09 160);
-    --color-expense: oklch(0.2 0.006 250);
-    --color-expense-ink: oklch(0.2 0.006 250);
 
     --color-warn: oklch(0.5 0.095 72);
     --color-warn-ink: oklch(0.5 0.095 72);
@@ -151,8 +147,6 @@
 
   --color-income: oklch(0.47 0.09 160);
   --color-income-ink: oklch(0.47 0.09 160);
-  --color-expense: oklch(0.2 0.006 250);
-  --color-expense-ink: oklch(0.2 0.006 250);
 
   --color-warn: oklch(0.5 0.095 72);
   --color-warn-ink: oklch(0.5 0.095 72);

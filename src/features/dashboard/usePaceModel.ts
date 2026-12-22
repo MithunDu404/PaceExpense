@@ -37,20 +37,16 @@ export interface PaceModel {
     daysLeft: number;
     /** Sum of this month's budgets; null when the user has none. */
     target: number | null;
-    /** Spend inside this month's budgets up to today, so fixed bills and future-dated entries don't distort pace. */
-    budgetedSpent: number;
     /** Target minus all budgeted spend, future-dated entries included, so it matches the envelopes. */
     left: number | null;
     perDay: number | null;
-    /** budgetedSpent minus where an even pace would be today; positive means ahead (spending faster). */
+    /** Spend inside this month's budgets up to today (so bills outside them and future-dated entries don't
+     * distort it) minus where an even pace would be; positive means spending faster. */
     paceGap: number | null;
     /** Cumulative budgeted spend at the end of each elapsed day (length = day). */
     cumulative: number[];
-    income: number;
     spent: number;
     outsideBudgets: number;
-    net: number;
-    savingsRate: number | null;
     envelopes: EnvelopeRow[];
     recent: (Transaction & { code: string; categoryName: string; color: string; icon?: string })[];
 }
@@ -78,13 +74,9 @@ export function usePaceModel(): PaceModel {
         const firstDay = dayNumber(periodBounds(monthKey, startDay).from);
         const daily = Array.from({ length: daysInMonth }, () => 0);
         const spentByBudget = new Map<string, number>();
-        const income: number[] = [];
         const expenses: number[] = [];
         for (const t of monthTx) {
-            if (t.type === 'income') {
-                income.push(t.amount);
-                continue;
-            }
+            if (t.type === 'income') continue;
             expenses.push(t.amount);
             const budgetId = resolveTransactionBudget(t, monthBudgets, startDay);
             if (!budgetId || !budgetIds.has(budgetId)) continue;
@@ -101,16 +93,13 @@ export function usePaceModel(): PaceModel {
         }
 
         const target = monthBudgets.length ? sumMoney(monthBudgets.map(b => b.amount)) : null;
-        const budgetedSpent = running;
         const daysLeft = daysInMonth - day + 1;
         const committed = sumMoney(spentByBudget.values());
         const left = target === null ? null : subtractMoney(target, committed);
         const perDay = left === null ? null : Math.max(0, left) / daysLeft;
-        const paceGap = target === null ? null : subtractMoney(budgetedSpent, (target * day) / daysInMonth);
+        const paceGap = target === null ? null : subtractMoney(running, (target * day) / daysInMonth);
 
-        const incomeTotal = sumMoney(income);
         const spent = sumMoney(expenses);
-        const net = subtractMoney(incomeTotal, spent);
 
         const envelopes: EnvelopeRow[] = monthBudgets.map(b => {
             const first = categoryById.get(b.categoryIds[0]);
@@ -153,16 +142,12 @@ export function usePaceModel(): PaceModel {
             daysInMonth,
             daysLeft,
             target,
-            budgetedSpent,
             left,
             perDay,
             paceGap,
             cumulative,
-            income: incomeTotal,
             spent,
             outsideBudgets: subtractMoney(spent, committed),
-            net,
-            savingsRate: incomeTotal > 0 ? (net / incomeTotal) * 100 : null,
             envelopes,
             recent,
         };

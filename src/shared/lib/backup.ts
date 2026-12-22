@@ -173,7 +173,3 @@ export function backupDue(last: BackupRecord | null, current: string, entries: n
     if (!last) return entries >= 5;
     return differenceInCalendarDays(today, new Date(last.at)) >= 7;
 }
-
-export function countsOf(data: Pick<BackupData, 'transactions' | 'categories' | 'budgets' | 'goals'>) {
-    return { transactions: data.transactions.length, categories: data.categories.length, budgets: data.budgets.length, goals: data.goals.length };
-}
