@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pace · spend at a pace you can see</title>
-<meta name="description" content="Pace is a calm expense tracker for one person's month. It turns your budget into one number for today, logs a spend in three taps and keeps everything on your phone.">
-<meta name="theme-color" content="#141517">
+<meta name="description" content="Pace is a calm expense tracker for one person's month. It turns your budget into one number for today, logs a spend in three taps and never asks for your bank login.">
+<meta name="theme-color" content="#0e1011">
 <meta property="og:title" content="Pace · spend at a pace you can see">
-<meta property="og:description" content="A calm expense tracker that works offline, needs no bank login and keeps your AI keys in your own browser.">
+<meta property="og:description" content="A calm expense tracker with one number for today. No bank login, and your AI keys stay in your own browser.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://pace-expense.vercel.app/welcome/">
 <meta property="og:image" content="https://pace-expense.vercel.app/welcome/assets/og.jpg">
@@ -20,16 +20,36 @@
 <link rel="preload" href="fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 <script>
-  document.documentElement.classList.replace('no-js', 'js');
-  try {
-    const t = localStorage.getItem('pace-landing-theme');
-    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-  } catch (e) { console.warn('Theme preference unavailable', e); }
+  (function () {
+    var root = document.documentElement;
+    root.classList.replace('no-js', 'js');
+    if (!matchMedia('(prefers-reduced-motion: reduce), (orientation: landscape) and (max-height: 539px)').matches) root.classList.add('motion');
+    try {
+      var t = localStorage.getItem('pace-landing-theme');
+      if (t === 'light' || t === 'dark') root.dataset.theme = t;
+    } catch (e) { console.warn('Theme preference unavailable', e); }
+    addEventListener('load', function () { if (!root.dataset.ready) root.classList.remove('motion', 'js'); });
+  })();
 </script>
 <script type="module" src="main.js"></script>
+<link rel="modulepreload" href="js/lib.js">
+<link rel="modulepreload" href="js/entries.js">
+<link rel="modulepreload" href="js/sky.js">
+<link rel="modulepreload" href="js/opening.js">
+<link rel="modulepreload" href="js/chrome.js">
+<link rel="modulepreload" href="js/dial.js">
+<link rel="modulepreload" href="js/log.js">
+<link rel="modulepreload" href="js/tell.js">
+<link rel="modulepreload" href="js/ask.js">
+<link rel="modulepreload" href="js/ring.js">
+<link rel="modulepreload" href="js/rim.js">
+<link rel="modulepreload" href="js/needle.js">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
+
+<div class="sky" aria-hidden="true"><canvas data-sky></canvas></div>
+<i class="needle" aria-hidden="true" data-needle></i>
 
 <header class="nav" data-nav>
   <div class="nav__in">
@@ -38,6 +58,7 @@
       <a href="#number">One number</a>
       <a href="#dial">The dial</a>
       <a href="#log">Try it</a>
+      <a href="#ask">Ask</a>
       <a href="#privacy">Privacy</a>
     </nav>
     <div class="nav__tools">
@@ -46,7 +67,7 @@
       </button>
       <a class="key key--sm" href="/">Open Pace</a>
       <button class="icon-btn nav__menu-btn" type="button" aria-expanded="false" aria-controls="nav-menu" aria-label="Sections" data-menu-btn>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="bars" d="M4 8h16M4 16h16"/><path class="cross" d="M6 6l12 12M18 6 6 18"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="bar bar--a" d="M4 8h16"/><path class="bar bar--b" d="M4 16h16"/></svg>
       </button>
     </div>
   </div>
@@ -56,319 +77,319 @@
       <li><a href="#dial">The dial</a></li>
       <li><a href="#log">Three taps</a></li>
       <li><a href="#tell">Tell Pace</a></li>
+      <li><a href="#ask">Ask Pace</a></li>
       <li><a href="#privacy">Privacy</a></li>
-      <li><a href="#screens">Every screen</a></li>
+      <li><a href="#questions">Questions</a></li>
     </ol>
   </nav>
-  <span class="nav__progress" aria-hidden="true"></span>
+  <span class="nav__progress" aria-hidden="true" data-progress></span>
 </header>
-
-<div class="sky" aria-hidden="true"><i class="sky__dusk"></i><i class="sky__ember"></i></div>
 
 <main id="main">
 
-<!-- ───────────── Hero: night, with the month on the horizon ───────────── -->
-<section class="hero" id="top">
-  <div class="hero__copy wrap">
-    <h1 class="hero__title">
-      <span class="line"><span>Spend at a</span></span>
-      <span class="line"><span>pace <span class="inline-dial" aria-hidden="true" data-inline-dial><svg viewBox="0 0 120 44"><g class="inline-dial__ticks"></g><path class="inline-dial__guide" d="M8 34 L112 10"/><path class="inline-dial__trace" d=""/><line class="inline-dial__needle" x1="0" y1="4" x2="0" y2="40"/></svg></span> you</span></span>
-      <span class="line"><span>can see.</span></span>
-    </h1>
-    <p class="hero__lede">Pace divides what is left of your budget by the days left, so you always know what today can take.</p>
-    <div class="hero__cta">
-      <a class="key" href="/">Open Pace <span aria-hidden="true">→</span></a>
-      <a class="ghost" href="#number">See how it works</a>
-    </div>
-  </div>
+<!-- The opening is one pinned shot: the horizon, the phone coming apart, then where ₹846 comes from. -->
+<div class="opening" id="top" data-opening>
+  <span class="anchor" id="tour" data-anchor="0.12"></span>
+  <span class="anchor" id="number" data-anchor="0.72"></span>
+  <div class="opening__pin" data-opening-pin>
 
-  <div class="hero__stage">
-    <div class="horizon" aria-hidden="true">
-      <div class="ember"><i></i><i></i><i></i></div>
-      <svg class="horizon__dial" viewBox="-1000 -140 2000 640" preserveAspectRatio="xMidYMin slice" data-horizon>
-        <defs>
-          <radialGradient id="planet" cx="0" cy="0" r="1000" gradientUnits="userSpaceOnUse">
-            <stop offset="0.86" style="stop-color: var(--planet-core)"/>
-            <stop offset="1" style="stop-color: var(--planet-rim)"/>
-          </radialGradient>
-          <linearGradient id="rim" x1="-900" x2="900" y1="0" y2="0" gradientUnits="userSpaceOnUse">
-            <stop offset="0" style="stop-color: var(--accent)" stop-opacity="0"/>
-            <stop offset="0.5" style="stop-color: var(--rim-hot)" stop-opacity="1"/>
-            <stop offset="1" style="stop-color: var(--accent)" stop-opacity="0"/>
-          </linearGradient>
-        </defs>
-        <circle cx="0" cy="0" r="1000" fill="url(#planet)" transform="translate(0 1000)"/>
-        <circle class="horizon__rim" cx="0" cy="1000" r="1000" fill="none" stroke="url(#rim)"/>
-        <g class="horizon__ticks" transform="translate(0 1000)"></g>
-        <g class="horizon__needle" transform="translate(0 1000)">
-          <g class="horizon__needle-arm">
-            <line x1="0" y1="-1000" x2="0" y2="-1090"/>
-            <rect x="-7" y="-1106" width="14" height="18" rx="3"/>
-          </g>
-        </g>
-      </svg>
-    </div>
-
-    <div class="hero__device">
-      <figure class="phone phone--hero">
-        <span class="phone__side" aria-hidden="true"></span>
-        <div class="phone__screen">
-          <img class="shot shot--dark" src="assets/shots/home-dark.webp" width="390" height="844" alt="Pace Home: ₹13,539 left to spend, ₹846 a day for 16 days, ₹233 under pace, with the pace dial below." fetchpriority="high">
-          <img class="shot shot--light" src="assets/shots/home-light.webp" width="390" height="844" alt="" loading="lazy">
+    <section class="hero" data-hero>
+      <div class="hero__copy wrap" data-hero-copy>
+        <h1 class="hero__title">
+          <span class="line"><span>Spend at a</span></span>
+          <span class="line"><span>pace <span class="inline-dial" aria-hidden="true" data-inline-dial><svg viewBox="0 0 120 44"><g class="inline-dial__ticks"></g><path class="inline-dial__guide" d="M8 34 L112 10"/><path class="inline-dial__trace" d=""/><line class="inline-dial__needle" x1="0" y1="4" x2="0" y2="40"/></svg></span> you</span></span>
+          <span class="line"><span>can see.</span></span>
+        </h1>
+        <p class="hero__lede">Pace divides what is left of your budget by the days left, so you always know what today can take.</p>
+        <div class="hero__cta">
+          <a class="key" href="/">Open Pace <span aria-hidden="true">→</span></a>
+          <a class="ghost" href="#tour">See how it works</a>
         </div>
-      </figure>
-    </div>
-  </div>
-</section>
+      </div>
 
-<!-- ───────────── One number: the month's arithmetic, scrubbed by scroll ───────────── -->
-<section class="count" id="number" aria-labelledby="count-title" data-count-scene data-stage="0">
-  <div class="count__pin">
-    <div class="count__glow" aria-hidden="true"></div>
-    <div class="wrap count__in">
-      <h2 class="sr-only" id="count-title">One number for today</h2>
-      <p class="sr-only">Of a ₹27,500 budget, ₹13,961 is spent. The ₹13,539 left is shared over the 16 days left, so today you can spend ₹846.</p>
-      <div class="count__stage" aria-hidden="true">
-        <svg class="gauge" viewBox="-210 -200 420 222">
-          <path class="gauge__track" d="M-180 0 A180 180 0 0 1 180 0" pathLength="1"/>
-          <path class="gauge__left" d="M-180 0 A180 180 0 0 1 180 0" pathLength="1"/>
-          <path class="gauge__spent" d="M-180 0 A180 180 0 0 1 180 0" pathLength="1"/>
-          <path class="gauge__today" d="M-180 0 A180 180 0 0 1 180 0" pathLength="1"/>
-          <g class="gauge__slices" data-gauge-slices></g>
-          <g class="gauge__ends"><text x="-180" y="20">0</text><text x="180" y="20">27,500</text></g>
-        </svg>
-        <div class="count__read">
-          <div class="count__labels">
-            <p class="unit" data-s="0">December's budget</p>
-            <p class="unit" data-s="1">Left to spend</p>
-            <p class="unit" data-s="2">Left, over 16 days</p>
-            <p class="unit" data-s="3">Yours for today</p>
+      <svg class="horizon" aria-hidden="true" data-horizon><g data-horizon-ticks></g><g data-horizon-arm><line/><rect width="14" height="18" x="-7" rx="3"/><text text-anchor="middle"></text></g></svg>
+
+      <svg class="tour__leader" aria-hidden="true" data-leader><path/><circle r="3.5"/></svg>
+      <div class="stage3d">
+        <figure class="phone phone--tour" data-tour-phone>
+          <span class="phone__edge" aria-hidden="true"></span>
+          <span class="phone__body" aria-hidden="true"></span>
+          <div class="phone__screen">
+            <img class="shot shot--dark" src="assets/shots/home-dark.webp" width="390" height="844" alt="Pace Home: ₹13,539 left to spend, ₹846 a day for 16 days, ₹233 under pace, with the pace dial below." fetchpriority="high">
+            <img class="shot shot--light" src="assets/shots/home-light.webp" width="390" height="844" alt="" loading="lazy">
           </div>
-          <p class="count__figure"><span class="amt" data-count-figure>₹27,500</span></p>
-        </div>
+          <div class="slabs" aria-hidden="true">
+            <span class="slab" style="--y:378;--h:212" data-slab><i></i></span>
+            <span class="slab" style="--y:310;--h:50" data-slab><i></i></span>
+            <span class="slab" style="--y:158;--h:98" data-slab><i></i></span>
+            <span class="slab" style="--y:258;--h:38" data-slab><i></i><b class="slab__mark" data-slab-mark></b></span>
+          </div>
+        </figure>
       </div>
-      <div class="count__subs" aria-hidden="true">
-        <p data-s="0">Everything you planned to spend this month.</p>
-        <p data-s="1"><span class="amt">₹13,961</span> spent so far, inside budgets.</p>
-        <p data-s="2">Split evenly, today included.</p>
-        <p data-s="3"><span class="amt">₹233</span> under pace, on day 16.</p>
-      </div>
-      <ol class="count__steps" aria-hidden="true"><li>Budget</li><li>Spent</li><li>Days</li><li>Today</li></ol>
-    </div>
-  </div>
-</section>
 
-<!-- ───────────── The dial ───────────── -->
-<section class="dial-sec wrap" id="dial" aria-labelledby="dial-title">
-  <div class="sec-head">
-    <h2 id="dial-title" class="h2" data-split><span class="line"><span>Drag to any day.</span></span><span class="line"><span class="dim">It tells you where you stood.</span></span></h2>
+      <ol class="tour" data-tour>
+        <li><h2>Where you stand, day by day</h2><p>Your spending climbs in steps against an even pace. The needle is today.</p></li>
+        <li><h2>What is about to go over</h2><p>One line, and only when a budget is heading past its limit.</p></li>
+        <li><h2>What is left</h2><p>Your budgets, minus everything already spent inside them.</p></li>
+        <li><h2>What today can take</h2><p>That amount, shared over the days left. This is the number to remember.</p></li>
+      </ol>
+      <p class="hero__fly amt" aria-hidden="true" data-fly>₹846</p>
+    </section>
+
+    <section class="count is-off" aria-labelledby="count-title" data-count data-stage="0">
+      <div class="wrap count__in">
+        <h2 class="sr-only" id="count-title">One number for today</h2>
+        <p class="sr-only">Of a ₹27,500 budget, ₹13,961 is spent. The ₹13,539 left is shared over the 16 days left, so today you can spend ₹846.</p>
+        <div class="count__stage" aria-hidden="true">
+          <svg class="gauge" viewBox="-230 -222 460 246" data-gauge>
+            <path class="gauge__track" d="M-180 0 A180 180 0 0 1 180 0"/>
+            <path class="gauge__spent" d="M-180 0 A180 180 0 0 1 180 0" pathLength="1"/>
+            <g data-gauge-slices></g>
+            <g class="gauge__entry" data-gauge-entry><line/><text class="gauge__name"></text><text class="gauge__amt"></text></g>
+            <g class="gauge__ends"><text x="-180" y="21">0</text><text x="180" y="21">27,500</text></g>
+          </svg>
+          <div class="count__read">
+            <div class="count__labels">
+              <p class="unit" data-s="0">Where does it come from?</p>
+              <p class="unit" data-s="1">December's budget</p>
+              <p class="unit" data-s="2">Left to spend</p>
+              <p class="unit" data-s="3">Left, over 16 days</p>
+              <p class="unit" data-s="4">Yours for today</p>
+            </div>
+            <p class="count__figure"><span class="amt" data-count-figure>₹846</span></p>
+          </div>
+        </div>
+        <p class="sum" aria-hidden="true" data-sum>
+          <span><b class="amt">27,500</b><small>budget</small></span>
+          <span><i>−</i><b class="amt">13,961</b><small>spent</small></span>
+          <span><i>=</i><b class="amt">13,539</b><small>left</small></span>
+          <span><i>÷</i><b>16</b><small>days</small></span>
+          <span class="sum__today"><i>=</i><b class="amt">846</b><small>today</small></span>
+        </p>
+      </div>
+    </section>
   </div>
+</div>
+
+<!-- The dial plays the month once, then it is yours to drag. -->
+<section class="dial-sec wrap" id="dial" aria-labelledby="dial-title">
+  <h2 id="dial-title" class="h2" data-wipe><span class="line"><span>Drag to any day.</span></span><span class="line"><span class="dim">It tells you where you stood.</span></span></h2>
 
   <div class="dial" data-dial>
-    <div class="dial__readout" aria-live="polite">
-      <p class="unit" data-dial-date>WED 16 DEC · DAY 16/31 · TODAY</p>
-      <p class="dial__big"><span class="amt" data-dial-spent>₹13,961</span><span class="dial__of">spent of a pace of <span class="amt" data-dial-pace>₹14,194</span></span></p>
-      <p class="dial__verdict" data-dial-verdict><span class="mark"></span><span class="amt">₹233</span> under pace</p>
+    <div class="dial__top">
+      <div class="dial__readout">
+        <p class="unit" data-dial-date>WED 16 DEC · DAY 16/31 · TODAY</p>
+        <p class="dial__big"><span class="amt" data-dial-spent>₹13,961</span><span class="dial__of">spent of a pace of <span class="amt" data-dial-pace>₹14,194</span></span></p>
+        <p class="dial__verdict" data-dial-verdict><span class="mark"></span><span class="amt">₹233</span> under pace</p>
+      </div>
+      <ul class="dial__day" data-dial-day aria-label="Entries on this day"></ul>
     </div>
-    <div class="dial__plot">
-      <svg viewBox="0 0 1000 320" preserveAspectRatio="none" class="dial__svg" data-dial-svg role="img" aria-label="Cumulative spending against an even pace for each day of the month.">
+    <div class="dial__plot" data-dial-plot>
+      <svg viewBox="0 0 1000 320" preserveAspectRatio="none" class="dial__svg" role="img" aria-label="Cumulative spending against an even pace for each day of the month.">
         <defs><clipPath id="dial-upto"><rect data-dial-clip x="0" y="0" width="1000" height="320"/></clipPath></defs>
+        <path class="dial__over" data-dial-over d="" clip-path="url(#dial-upto)"/>
         <path class="dial__area" data-dial-area d="" clip-path="url(#dial-upto)"/>
         <line class="dial__ceiling" x1="0" x2="1000" y1="40" y2="40"/>
         <path class="dial__guide" data-dial-guide d=""/>
-        <path class="dial__ghost" data-dial-ghost d=""/>
+        <path class="dial__trace dial__trace--ghost" data-dial-ghost d=""/>
         <path class="dial__trace" data-dial-trace d="" clip-path="url(#dial-upto)"/>
+        <path class="dial__step" data-dial-step d=""/>
         <g class="dial__ticks" data-dial-ticks></g>
       </svg>
       <div class="dial__needle" data-dial-needle><span class="dial__head"></span></div>
       <div class="dial__labels" data-dial-labels aria-hidden="true"></div>
       <input class="dial__range" type="range" min="1" max="31" value="16" step="1" aria-label="Day of the month" data-dial-range>
-      <p class="dial__hint unit" aria-hidden="true">Drag along the month</p>
     </div>
     <div class="dial__controls">
-      <label class="budget-ctl"><span class="unit">Monthly budget</span><output class="amt" data-budget-out>₹27,500</output>
+      <label class="budget-ctl"><span class="unit">What if the budget were</span><output class="amt" data-budget-out>₹27,500</output>
         <input type="range" min="18000" max="40000" step="500" value="27500" data-budget-range aria-label="Monthly budget">
       </label>
+      <button type="button" class="key key--ghost" data-dial-replay>Play the month again</button>
     </div>
   </div>
 </section>
 
-<!-- ───────────── Three taps ───────────── -->
+<!-- Three taps: a finger shows it, then the keypad is live. -->
 <section class="log-sec" id="log" aria-labelledby="log-title">
   <div class="wrap log">
     <div class="log__copy">
-      <h2 id="log-title" class="h2" data-split><span class="line"><span>Logged before</span></span><span class="line"><span class="dim">the chai cools.</span></span></h2>
-      <p class="lede">Type an amount on the keypad or your keyboard, then tap a category.</p>
+      <h2 id="log-title" class="h2" data-wipe><span class="line"><span>Logged before</span></span><span class="line"><span class="dim">the chai cools.</span></span></h2>
+      <p class="lede">Amount, category, save. Try it: the keypad works, and so does your keyboard.</p>
       <div class="stopwatch" data-stopwatch>
-        <p class="unit">Stopwatch</p>
         <p class="stopwatch__time"><span data-sw-time>0.0</span><span class="stopwatch__unit">s</span></p>
-        <p class="stopwatch__note" data-sw-note>Starts on your first tap.</p>
+        <p class="stopwatch__note" data-sw-note>Starts on the first tap.</p>
       </div>
     </div>
 
-    <div class="sandbox" data-sandbox>
-      <div class="sandbox__home">
-        <p class="unit" data-sb-day>WED 16 DEC · DAY 16/31</p>
-        <p class="sandbox__label">Left to spend</p>
-        <p class="sandbox__hero"><span class="amt" data-sb-left>₹13,539</span></p>
-        <p class="sandbox__sub"><strong class="amt" data-sb-daily>₹846</strong> a day for 16 days</p>
-        <ul class="sandbox__recent" data-sb-recent>
-          <li><span class="cat-mark" style="--c: var(--cat-food)"><svg viewBox="0 0 24 24"><path d="M7 3v8a3 3 0 0 0 3 3v7M10 3v6M4 3v6a3 3 0 0 0 3 3M17 21V3a4 4 0 0 0-4 4v6h4"/></svg></span><span class="row__t"><b>Chai and bun</b><small>Food &amp; Dining · Today</small></span><span class="amt row__a">−₹60</span></li>
-          <li><span class="cat-mark" style="--c: var(--cat-transport)"><svg viewBox="0 0 24 24"><path d="M5 17h14M6 17l1.5-6h9L18 17M8 11l1-4h6l1 4"/><circle cx="8" cy="17" r="2"/><circle cx="16" cy="17" r="2"/></svg></span><span class="row__t"><b>Rapido bike</b><small>Transport · Today</small></span><span class="amt row__a">−₹60</span></li>
-        </ul>
-      </div>
-      <div class="sheet" role="group" aria-label="Add an expense">
-        <div class="sheet__grab" aria-hidden="true"></div>
-        <div class="sheet__tabs"><span class="is-on">Expense</span><span>Income</span></div>
-        <p class="sheet__amount" aria-live="polite"><span class="sheet__sym">₹</span><span data-sb-amount>0</span></p>
-        <div class="chips" data-sb-chips>
-          <button type="button" class="chip chip--repeat" data-repeat="60" data-cat="food" data-desc="Filter coffee">Filter coffee · ₹60</button>
-          <button type="button" class="chip" data-cat="food"><svg class="glyph" data-icon="food" viewBox="0 0 24 24" aria-hidden="true"></svg>Food &amp; Dining</button>
-          <button type="button" class="chip" data-cat="transport"><svg class="glyph" data-icon="transport" viewBox="0 0 24 24" aria-hidden="true"></svg>Transport</button>
-          <button type="button" class="chip" data-cat="fun"><svg class="glyph" data-icon="fun" viewBox="0 0 24 24" aria-hidden="true"></svg>Going out</button>
+    <div class="log__stage">
+      <svg class="watch" viewBox="-400 -400 800 800" aria-hidden="true" data-watch><g data-watch-ticks></g><g data-watch-hand><rect x="-7" y="-392" width="14" height="18" rx="3"/></g></svg>
+      <div class="phone phone--live" data-sandbox>
+        <span class="phone__body" aria-hidden="true"></span>
+        <div class="phone__screen">
+          <div class="status" aria-hidden="true"><time>9:41</time><i></i><svg width="66" height="13" viewBox="0 0 66 13"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/><rect x="38.5" y="0.5" width="23" height="12" rx="3.8" fill="none" stroke="currentColor" opacity="0.4"/><rect x="40.5" y="2.5" width="19" height="8" rx="2.2"/></svg></div>
+          <div class="sandbox__home">
+            <p class="unit">WED 16 DEC · DAY 16/31</p>
+            <p class="sandbox__label">Left to spend</p>
+            <p class="sandbox__hero"><span class="amt" data-sb-left>₹13,539</span></p>
+            <p class="sandbox__sub"><strong class="amt" data-sb-daily>₹846</strong> a day for 16 days</p>
+            <p class="sandbox__head">Recent</p>
+            <ul class="sandbox__recent" data-sb-recent></ul>
+          </div>
+          <div class="sheet" role="group" aria-label="Add an expense">
+            <div class="sheet__grab" aria-hidden="true"></div>
+            <p class="sheet__amount"><span class="sheet__sym">₹</span><span data-sb-amount>0</span></p>
+            <div class="chips" data-sb-chips>
+              <button type="button" class="chip chip--repeat" data-repeat="60" data-cat="food" data-desc="Filter coffee">Filter coffee · ₹60</button>
+              <button type="button" class="chip" data-cat="food">Food &amp; Dining</button>
+              <button type="button" class="chip" data-cat="transport">Transport</button>
+              <button type="button" class="chip" data-cat="fun">Going out</button>
+            </div>
+            <div class="keypad" data-sb-keys>
+              <button type="button">1</button><button type="button">2</button><button type="button">3</button>
+              <button type="button">4</button><button type="button">5</button><button type="button">6</button>
+              <button type="button">7</button><button type="button">8</button><button type="button">9</button>
+              <button type="button">.</button><button type="button">0</button><button type="button" data-key="back" aria-label="Delete a digit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5a2 2 0 0 0-1.3.5l-6.4 5.8a1 1 0 0 0 0 1.4l6.4 5.8A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zM12 9l6 6M18 9l-6 6"/></svg></button>
+            </div>
+            <button type="button" class="sheet__save" data-sb-save disabled>Save</button>
+          </div>
         </div>
-        <div class="keypad" data-sb-keys>
-          <button type="button">1</button><button type="button">2</button><button type="button">3</button>
-          <button type="button">4</button><button type="button">5</button><button type="button">6</button>
-          <button type="button">7</button><button type="button">8</button><button type="button">9</button>
-          <button type="button">.</button><button type="button">0</button><button type="button" data-key="back" aria-label="Delete a digit">⌫</button>
-        </div>
-        <button type="button" class="sheet__save" data-sb-save disabled>Save</button>
+        <i class="finger" aria-hidden="true" data-finger></i>
       </div>
     </div>
   </div>
 </section>
 
-<!-- ───────────── Tell Pace ───────────── -->
+<!-- Tell Pace: the words themselves lift off and become entries. -->
 <section class="tell-sec wrap" id="tell" aria-labelledby="tell-title">
-  <div class="sec-head sec-head--split">
-    <div>
-      <h2 id="tell-title" class="h2" data-split><span class="line"><span>Or just say it.</span></span></h2>
-    </div>
-    <p class="lede">Type, speak, snap a bill or drop in a statement. You check every entry before it's saved.</p>
+  <div class="sec-head">
+    <h2 id="tell-title" class="h2" data-wipe><span class="line"><span>Or just say it.</span></span></h2>
+    <p class="lede">Type, speak, snap a bill or drop in a statement. You check every entry before it's added.</p>
   </div>
-
   <div class="tell" data-tell>
     <div class="tell__tabs" role="tablist" aria-label="Ways to tell Pace">
       <button role="tab" type="button" aria-selected="true" data-mode="type">Type</button>
       <button role="tab" type="button" aria-selected="false" data-mode="voice">Voice</button>
       <button role="tab" type="button" aria-selected="false" data-mode="photo">Photo</button>
       <button role="tab" type="button" aria-selected="false" data-mode="csv">Bank statement</button>
-      <span class="tell__ink" data-tell-ink aria-hidden="true"></span>
+      <span class="tell__ink" data-tell-ink aria-hidden="true"><i></i></span>
     </div>
-    <div class="tell__body">
-      <div class="tell__input" data-tell-input aria-live="polite"></div>
-      <div class="tell__arrow" aria-hidden="true"><svg viewBox="0 0 60 12"><path d="M0 6h56M50 1l6 5-6 5"/></svg></div>
+    <div class="tell__body" id="tell-panel" role="tabpanel" data-tell-panel>
+      <div class="tell__input" data-tell-input></div>
       <div class="tell__out">
-        <p class="unit tell__out-label"><span data-tell-status>Reading</span><span data-tell-count></span></p>
+        <p class="unit tell__label" data-tell-status>Listening for entries</p>
         <ul class="tell__rows" data-tell-rows></ul>
+        <button type="button" class="tell__add" data-tell-add disabled>Add entries</button>
       </div>
     </div>
     <p class="tell__foot" data-tell-foot>Pace's own parser read this on the phone. No AI model was needed.</p>
   </div>
 </section>
 
-<!-- ───────────── Privacy ───────────── -->
-<section class="privacy-sec" id="privacy" aria-labelledby="privacy-title">
-  <div class="wrap privacy">
-    <div class="sec-head">
-      <h2 id="privacy-title" class="say" data-say>Your money has one address. It's your phone.</h2>
-      <p class="lede">It works on a plane and never asks for your bank login. The AI runs on a key you paste in yourself.</p>
-      <button type="button" class="key key--ghost" data-hide-toggle aria-pressed="false"><span data-hide-label>Hide every amount on this page</span></button>
-    </div>
-
-    <div class="flow" aria-hidden="true">
-      <svg viewBox="0 0 560 420" class="flow__svg">
-        <path id="fp-or" class="flow__path flow__path--live" d="M280 210 C 340 210, 350 90, 400 90"/>
-        <path id="fp-g" class="flow__path flow__path--live" d="M280 210 L 400 210"/>
-        <path id="fp-sync" class="flow__path flow__path--soft" d="M280 210 C 340 210, 350 330, 400 330"/>
-        <path id="fp-bk" class="flow__path flow__path--live" d="M280 210 C 220 210, 210 110, 160 110"/>
-        <path id="fp-bank" class="flow__path flow__path--cut" d="M160 310 C 210 310, 205 275, 216 260"/>
-        <line class="flow__x" x1="207" y1="251" x2="225" y2="269"/><line class="flow__x" x1="225" y1="251" x2="207" y2="269"/>
-        <g class="flow__packets">
-          <circle r="3.5"><animateMotion dur="2.4s" repeatCount="indefinite" begin="0s"><mpath href="#fp-or"/></animateMotion></circle>
-          <circle r="3.5"><animateMotion dur="2.4s" repeatCount="indefinite" begin="0.8s"><mpath href="#fp-g"/></animateMotion></circle>
-          <circle r="3.5" class="is-soft"><animateMotion dur="3.2s" repeatCount="indefinite" begin="1.4s"><mpath href="#fp-sync"/></animateMotion></circle>
-          <circle r="3.5"><animateMotion dur="2.8s" repeatCount="indefinite" begin="0.4s"><mpath href="#fp-bk"/></animateMotion></circle>
-          <circle r="3.5" class="is-stopped"><animateMotion dur="1.6s" repeatCount="indefinite" begin="0.2s"><mpath href="#fp-bank"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="1.6s" repeatCount="indefinite" begin="0.2s"/></circle>
-        </g>
-        <rect class="flow__core" x="232" y="158" width="96" height="104" rx="14"/>
-        <rect class="flow__core-screen" x="242" y="168" width="76" height="84" rx="6"/>
-        <line class="flow__core-needle" x1="292" y1="186" x2="292" y2="240"/>
-      </svg>
-      <span class="flow__node" style="--x: 71.4%; --y: 21.4%"><b>OpenRouter</b><small>your key, straight from your browser</small></span>
-      <span class="flow__node" style="--x: 71.4%; --y: 50%"><b>Google AI Studio</b><small>optional, also your key</small></span>
-      <span class="flow__node flow__node--soft" style="--x: 71.4%; --y: 78.6%"><b>Your own sync</b><small>only if you sign in</small></span>
-      <span class="flow__node flow__node--l" style="--x: 28.6%; --y: 26.2%"><b>Backup file</b><small>one JSON, yours to keep</small></span>
-      <span class="flow__node flow__node--l flow__node--cut" style="--x: 28.6%; --y: 73.8%"><b>Bank login</b><small>never asked for</small></span>
-      <span class="flow__core-label">Your phone</span>
+<!-- Ask Pace: every sample entry is a dot, and a question sorts them. -->
+<section class="ask-sec" id="ask" aria-labelledby="ask-title">
+  <div class="wrap">
+    <h2 id="ask-title" class="h2" data-wipe><span class="line"><span>Every dot is an entry.</span></span><span class="line"><span class="dim">Ask, and they line up.</span></span></h2>
+    <div class="ask">
+      <div class="ask__chips" role="group" aria-label="Questions to ask" data-ask-chips>
+        <label class="ask__word">How much on <input type="text" value="chai" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" aria-label="A word to look for" data-ask-word> since July?</label>
+        <button type="button" aria-pressed="false" data-ask="december">Where did December go?</button>
+        <button type="button" aria-pressed="false" data-ask="food">What did food cost last month?</button>
+      </div>
+      <div class="ask__field" data-ask-field>
+        <canvas data-ask-canvas role="img" aria-label="Every sample entry since July drawn as a dot, sorted by the question."></canvas>
+        <div class="ask__labels" data-ask-labels aria-hidden="true"></div>
+        <p class="ask__tip" data-ask-tip hidden></p>
+      </div>
+      <div class="ask__answer" aria-live="polite">
+        <p class="unit" data-ask-lookup></p>
+        <p class="ask__say" data-ask-say></p>
+      </div>
+      <p class="ask__foot">The app does the adding and the model only writes the sentence, so a total is never a guess. Ask it to change something and you get a card to approve, with Undo.</p>
     </div>
   </div>
 </section>
 
-<!-- ───────────── Daybreak: every screen ───────────── -->
-<section class="dawn" id="screens" aria-labelledby="dawn-title">
-  <div class="dawn__sky" aria-hidden="true"><i class="dawn__sun"></i></div>
-  <div class="dawn__in">
-    <div class="wrap dawn__head">
-      <h2 id="dawn-title" class="h2 h2--xl" data-split><span class="line"><span>Calm in the dark.</span></span><span class="line"><span>Clear by day.</span></span></h2>
+<!-- Privacy: the ring is your browser. Flip a switch and see what crosses it. -->
+<section class="privacy-sec" id="privacy" aria-labelledby="privacy-title">
+  <div class="wrap privacy">
+    <div class="privacy__copy">
+      <h2 id="privacy-title" class="h2" data-wipe><span class="line"><span>Knows your month.</span></span><span class="line"><span class="dim">Never your bank.</span></span></h2>
+      <p class="lede" data-ring-say aria-live="polite">Signed in, your entries sync through your own account, so phone and laptop agree.</p>
+      <div class="switches" data-switches>
+        <button type="button" role="switch" aria-checked="true" data-switch="account"><span>Account<small>off is the offline version: no sign-up, one browser</small></span><i></i></button>
+        <button type="button" role="switch" aria-checked="false" data-switch="ai"><span>Your AI key<small>OpenRouter, Google or Deepgram</small></span><i></i></button>
+        <button type="button" role="switch" aria-checked="true" data-switch="signal"><span>Signal<small>try it on a plane</small></span><i></i></button>
+        <p class="switches__none"><span>Bank login<small>there is no switch for this one</small></span><s>never</s></p>
+      </div>
+      <button type="button" class="key key--ghost" data-hide-toggle aria-pressed="false"><span data-hide-label>Hide every amount on this page</span></button>
     </div>
-    <div class="wall" aria-hidden="true">
-      <div class="wall__plane">
-        <div class="wall__col" data-depth="0.6">
-          <img src="assets/shots/spend-light-sm.webp" alt="" loading="lazy" width="390" height="844">
-          <img src="assets/shots/insights-more-dark-sm.webp" alt="" loading="lazy" width="390" height="844">
-        </div>
-        <div class="wall__col" data-depth="-0.4">
-          <img src="assets/shots/add-dark-sm.webp" alt="" loading="lazy" width="390" height="844">
-          <img src="assets/shots/goals-light-sm.webp" alt="" loading="lazy" width="390" height="844">
-        </div>
-        <div class="wall__col" data-depth="0.9">
-          <img src="assets/shots/home-light-sm.webp" alt="" loading="lazy" width="390" height="844">
-          <img src="assets/shots/plan-dark-sm.webp" alt="" loading="lazy" width="390" height="844">
-        </div>
-        <div class="wall__col" data-depth="-0.7">
-          <img src="assets/shots/insights-light-sm.webp" alt="" loading="lazy" width="390" height="844">
-          <img src="assets/shots/home-budgets-dark-sm.webp" alt="" loading="lazy" width="390" height="844">
-        </div>
-        <div class="wall__col" data-depth="0.5">
-          <img src="assets/shots/goals-dark-sm.webp" alt="" loading="lazy" width="390" height="844">
-          <img src="assets/shots/add-light-sm.webp" alt="" loading="lazy" width="390" height="844">
+    <div class="ring" data-ring aria-hidden="true">
+      <canvas data-ring-canvas></canvas>
+      <span class="ring__core">Your browser</span>
+      <span class="ring__node" data-node="bank"><b>Your bank</b></span>
+      <span class="ring__node" data-node="account"><b>Your account</b><small>phone and laptop</small></span>
+      <span class="ring__node" data-node="ai"><b>Your AI provider</b><small>direct, on your key</small></span>
+    </div>
+  </div>
+</section>
+
+<!-- Daybreak: the horizon returns, the phones stand on it, and the sun comes up. -->
+<section class="rim" id="screens" aria-labelledby="rim-title" data-rim>
+  <div class="rim__pin" data-rim-pin>
+    <h2 class="rim__title" id="rim-title"><span data-rim-before>Calm in the dark.</span> <span data-rim-after>Clear by day.</span></h2>
+    <div class="rim__wheel" data-rim-wheel></div>
+    <div class="rim__captions" data-rim-captions></div>
+  </div>
+</section>
+
+<div class="day">
+  <section class="desk wrap" aria-labelledby="desk-title">
+    <figure class="laptop" data-laptop>
+      <div class="laptop__lid" data-laptop-lid>
+        <span class="laptop__back" aria-hidden="true"><i></i></span>
+        <div class="laptop__screen">
+          <img class="shot shot--dark" src="assets/shots/desk-home-dark.webp" alt="Pace on a desktop: Home with the dial, budgets and recent entries side by side." loading="lazy" width="2880" height="1800">
+          <img class="shot shot--light" src="assets/shots/desk-home-light.webp" alt="" loading="lazy" width="2880" height="1800">
         </div>
       </div>
+      <div class="laptop__base" aria-hidden="true"></div>
+    </figure>
+    <div class="desk__copy">
+      <h2 id="desk-title" class="h3">The whole month on one desk.</h2>
+      <p>Press <kbd>N</kbd> on any page to add an entry.</p>
     </div>
-    <div class="wrap desk">
-      <figure class="laptop">
-        <div class="laptop__lid">
-          <div class="laptop__screen">
-            <img class="shot shot--dark" src="assets/shots/desk-home-dark.webp" alt="Pace on a desktop: Home with the dial, budgets and recent entries side by side." loading="lazy" width="2880" height="1800">
-            <img class="shot shot--light" src="assets/shots/desk-home-light.webp" alt="" loading="lazy" width="2880" height="1800">
-          </div>
-        </div>
-        <div class="laptop__base" aria-hidden="true"></div>
-      </figure>
+  </section>
+
+  <section class="faq wrap" id="questions" aria-labelledby="faq-title">
+    <h2 id="faq-title" class="h2" data-wipe><span class="line"><span>Fair questions.</span></span></h2>
+    <div class="faq__list">
+      <details name="faq"><summary>What does it cost?</summary><p>Nothing. The app is free and its source is open under the MIT licence. The AI features run on your own key, and the default model is a free one.</p></details>
+      <details name="faq"><summary>Where do my entries live?</summary><p>In your account's database, where other accounts can't read your rows, with a copy on your device so Pace opens without a signal. The offline version, which you build from the source, has no account at all: everything stays in that one browser.</p></details>
+      <details name="faq"><summary>Do I need AI for any of this?</summary><p>No. The keypad needs nothing, and Pace reads typed entries like “chai 40, auto 120” with its own parser. A key adds photos, longer sentences and Ask Pace.</p></details>
+      <details name="faq"><summary>I'm paid on the 25th. Does it cope?</summary><p>Yes. Start your month on any day from the 1st to the 28th, and budgets, the dial and Insights all follow it.</p></details>
+      <details name="faq"><summary>Won't rent wreck the dial?</summary><p>No. Bills outside your budgets are shown on their own and never counted in your pace.</p></details>
     </div>
-    <div class="wrap finale">
-      <h2 class="finale__title">Start today.<br><span class="dim">Day <span data-today-n>16</span> is as good as day one.</span></h2>
+  </section>
+
+  <section class="finale" aria-labelledby="finale-title">
+    <div class="wrap finale__in">
+      <h2 class="finale__title" id="finale-title">Start today.<br><span class="dim">Day <span data-today-n>16</span> is as good as day one.</span></h2>
       <div class="hero__cta">
         <a class="key" href="/">Open Pace <span aria-hidden="true">→</span></a>
         <a class="ghost" href="https://github.com/MithunDu404/PaceExpense">Read the source</a>
       </div>
-      <p class="finale__hint">Free. Add it to your home screen from the browser and it works offline.</p>
+      <p class="finale__hint">Free, and it installs from the browser to your home screen.</p>
     </div>
-  </div>
-</section>
+    <div class="ruler" aria-hidden="true" data-ruler><div class="ruler__needle" data-ruler-needle><span></span><b>Today</b></div></div>
+  </section>
 
+</div>
 </main>
 
-<footer class="foot">
-  <div class="ruler" aria-hidden="true" data-ruler></div>
+<footer class="foot day">
   <div class="wrap foot__in">
-    <a class="brand brand--big" href="#top"><span class="brand__mark" aria-hidden="true"></span>Pace</a>
-    <div class="foot__by">
-      <p>Designed and built by Mithun Dutta.</p>
-      <p>Built with React 19, TypeScript, Dexie and Neon. This page is plain HTML, CSS and JavaScript.</p>
-    </div>
+    <a class="brand" href="#top"><span class="brand__mark" aria-hidden="true"></span>Pace</a>
+    <p>Designed and built by Mithun Dutta. The figures here are sample data; the app's screens are real.</p>
     <nav class="foot__links" aria-label="Footer">
       <a href="https://github.com/MithunDu404/PaceExpense">GitHub</a>
       <a href="/">Open the app</a>

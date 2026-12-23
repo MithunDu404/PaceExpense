@@ -178,3 +178,25 @@ Categories 29, Settings 29.
 **Toggles:** `Segmented` has two looks. `tabs` (bare labels over a sliding 2px ink underline)
 switches what a page or sheet shows. `pills` (no track or box: the chosen label sits on a soft
 ink pill that slides) is for settings and filters.
+
+## 12. The landing page
+
+`landing/` keeps this palette, type and voice, but it is seen once, so §7's frequency rule and time
+limits don't apply there. Its own rules:
+
+- One idea carries the page: a light on the horizon and an orange needle marking today. The needle
+  explains the sum, becomes the dial's needle, then the stopwatch's hand. Add nothing that moves for its own sake.
+- Show the product working instead of describing it. Each demo plays by itself until the visitor
+  touches it, then it is theirs.
+- Every figure comes from the sample entries behind the screenshots (`js/entries.js`), and every demo
+  does only what the app does.
+- Say plainly where data lives: the hosted app keeps entries in the user's account, the offline version in the browser.
+- The scroll picks the moment and a clock plays it, so a scene moves at one calm speed however fast someone scrolls, and
+  a step that was reached is held before the next. The scroll itself is never slowed, stopped or taken over.
+- Someone in a hurry still gets the message: nothing they pass is blank or half done. Demos rest in their finished
+  state and act it out only for a visitor who stops, the last stretch of the opening always shows the finished sum,
+  and what a scene lists (the four captions, the six page names) stays on screen as a list.
+- Headings arrive by the needle wipe, or are simply there when the visitor is moving fast.
+- Reading time comes from the clock, not from distance: don't make a pinned section longer to slow it down.
+- Reduced motion, a phone on its side and no JavaScript get the same content as a plain, unpinned page.
+- One loop draws everything (`js/lib.js`), and only while something on screen changes. No library.

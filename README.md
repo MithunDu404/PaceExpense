@@ -113,7 +113,7 @@ npm run dev
 
 Open `http://localhost:5173`. For the online version (`npm run dev:cloud`), point `vercel.json` at your own Neon project as [Put it online](#put-it-online) describes.
 
-The landing page needs no build: `python -m http.server 5190 --directory landing`. The cloud build copies it into `dist-cloud/welcome/`, so it ships with the app at `/welcome/`.
+The landing page needs no build: `npx vite landing --port 5191`. The cloud build copies it into `dist-cloud/welcome/`, so it ships with the app at `/welcome/`.
 
 ## Scripts
 

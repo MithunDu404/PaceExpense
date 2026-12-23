@@ -13,8 +13,8 @@ npm run typecheck       # tsc -b (app, server, configs)
 npm test                # vitest: unit tests, plus the agent's server and db/schema.sql on an in-memory Postgres
 npm run test:e2e        # playwright on the offline build (first run: npx playwright install chromium)
 npm run build && npm run build:cloud   # dist/ (offline PWA) and dist-cloud/ + server/build (what vercel.json deploys)
-python -m http.server 5190 --directory landing   # the static landing page (no build)
-node landing/tools/capture.mjs http://localhost:5174   # re-shoot its screens (iPhone status bar baked in, clock fixed to 16 Dec 2026) into landing/tools/out; then ffmpeg to WebP in landing/assets/shots: phones 1080 wide q90, wall copies `-sm` 540 wide q85, desktop full size q90
+npx vite landing --port 5191   # the static landing page (no build; any static server will do)
+node landing/tools/capture.mjs http://localhost:5174   # re-shoot its screens (iPhone status bar baked in, clock fixed to 16 Dec 2026) into landing/tools/out and rewrite landing/js/entries.js (add `dark` or `light` for one theme); then ffmpeg to WebP in landing/assets/shots: phones 1080 wide q90, small copies `-sm` 640 wide q85, desktop full size q90
 ```
 
 ## Gotchas
@@ -37,6 +37,6 @@ node landing/tools/capture.mjs http://localhost:5174   # re-shoot its screens (i
 - `src/features/capture/captureParse.ts` decides when the AI is skipped. If it might be wrong, it must return low confidence; add a test for every phrase you teach it.
 - Backups/restore/snapshots live in `src/shared/context/BackupContext.tsx`; a new data-layer function must exist in both `cloud.ts` and `local.ts`.
 - The offline build (default) swaps implementations via the `@data-impl` / `@auth-impl` aliases; keep both sides compiling.
-- `landing/` is a separate static page: figures written into `index.html` and `main.js` must match the captured sample data, so re-shoot and re-check them together.
+- `landing/` is a separate static page: figures written into `index.html` and `js/lib.js` must match the captured sample data, so re-shoot and re-check them together. `main.js` only imports; each scene has a file in `landing/js/`, drawn by the one loop in `lib.js` (`scene`, `job`, `painter`); read element positions in `onLayout`, not while scrolling. Pinned scenes run on `playhead` (the scroll sets the beat, the clock plays it) and demos start through `onSettle` (a visitor who stopped), so nothing is tied to scroll speed. Motion rules: `DESIGN.md` §12. `html.motion` turns the pinned layouts on; check the page without it too (reduced motion, a phone on its side).
 - The cloud build copies `landing/` (without `tools/`) into `dist-cloud/welcome/` (`pace-landing-page` in `vite.config.ts`), so it is live at `/welcome/`. Keep its paths relative, keep `welcome/` out of `vercel.json`'s catch-all and in the service worker's `navigateFallbackDenylist`, and keep `/welcome` redirecting to `/welcome/` (relative paths break without the slash). Its link previews use absolute addresses (`og:*`, `assets/og.jpg`). `npx vite preview --port 5192` serves a cloud build to check it.
 - Styling: follow `DESIGN.md` (contract + review rubric); semantic tokens from `src/styles/tokens.css` only; primitives from `src/shared/ui/`.

@@ -1,9 +1,11 @@
 // Screenshots of the real app for the landing page.
 // Start the offline dev server first (npm run dev), then:
 //   node landing/tools/capture.mjs http://localhost:5173
-// It fills a fresh browser profile with sample data (the same each run) and writes PNGs to landing/tools/out/.
+// It fills a fresh browser profile with sample data (the same each run), writes PNGs to landing/tools/out/
+// and the same entries to landing/js/entries.js, so the page's live demos and its screenshots agree.
+// `dark` or `light` as a second argument shoots one theme only (the two can run side by side).
 import { chromium } from '@playwright/test';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +16,7 @@ const out = path.join(path.dirname(fileURLToPath(import.meta.url)), 'out');
 await mkdir(out, { recursive: true });
 
 async function seed(page) {
-    await page.evaluate(async () => {
+    return page.evaluate(async () => {
         const { restoreUserData } = await import('/src/shared/data/local.ts');
         const { DEFAULT_CATEGORIES } = await import('/src/shared/data/types.ts');
         // The oldest month draws from its own stream, so adding it doesn't change the later months.
@@ -75,7 +77,23 @@ async function seed(page) {
             settings: { currency: 'INR', currencySymbol: '₹', theme: 'dark', monthlyIncomeGoal: 0, incomePinEnabled: false, incomePinHash: null, cycleStartDay: 1 },
         });
         localStorage.setItem('pace-last-backup', JSON.stringify({ at: new Date().toISOString(), fingerprint: 'sample' }));
+        const nameOf = Object.fromEntries(cats.map(c => [c.id, c.name]));
+        return tx.map(t => [t.date, t.type === 'income' ? -t.amount : t.amount, nameOf[t.categoryId], t.description]);
     });
+}
+
+async function writeEntries(rows) {
+    const cats = [...new Set(rows.map(r => r[2]))], names = [...new Set(rows.map(r => r[3]))];
+    const lines = rows.toReversed().map(([date, amount, cat, name]) => `['${date}',${amount},${cats.indexOf(cat)},${names.indexOf(name)}]`);
+    await writeFile(path.join(out, '..', '..', 'js', 'entries.js'), `// Written by tools/capture.mjs: the sample entries behind the screenshots.
+const CATEGORIES = ${JSON.stringify(cats)};
+const NAMES = ${JSON.stringify(names)};
+// date, amount (income is negative), category, name
+const ROWS = [
+${lines.join(',\n')},
+];
+export const ENTRIES = ROWS.map(([date, amount, cat, name]) => ({ date, amount: Math.abs(amount), income: amount < 0, category: CATEGORIES[cat], name: NAMES[name] }));
+`);
 }
 
 const browser = await chromium.launch();
@@ -118,7 +136,8 @@ async function shoot(theme, viewport, list, { phone = false, scale = 3 } = {}) {
     const page = await context.newPage();
     await page.goto(base);
     await page.waitForLoadState('networkidle');
-    await seed(page);
+    const rows = await seed(page);
+    if (phone && theme === 'dark') await writeEntries(rows);
     await page.evaluate(t => localStorage.setItem('pace-theme', t), theme);
     for (const [name, run] of list) {
         await run(page);
@@ -135,7 +154,7 @@ const go = p => async page => {
 };
 const phone = { width: 390, height: 844 };
 
-for (const theme of ['dark', 'light']) {
+for (const theme of process.argv[3] ? [process.argv[3]] : ['dark', 'light']) {
     await shoot(theme, phone, [
         [`home-${theme}`, go('/')],
         [`home-budgets-${theme}`, async page => { await page.mouse.wheel(0, 760); }],
