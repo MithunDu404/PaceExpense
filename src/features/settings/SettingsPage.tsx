@@ -302,9 +302,14 @@ export function SettingsPage() {
                 </div>
             </SettingsSection>
 
-            <p className="pt-6 unit-label text-ink-faint">
-                Pace 2.2 · {FEATURES.auth ? 'In your account' : 'On this device'}
-            </p>
+            <div className="pt-4 flex flex-wrap items-center justify-between gap-x-4">
+                <p className="py-2 unit-label text-ink-faint">
+                    Pace 2.2 · {FEATURES.auth ? 'In your account' : 'On this device'}
+                </p>
+                {FEATURES.auth && (
+                    <a href="/welcome/" className="inline-flex h-11 items-center text-label font-medium text-ink-dim hover:text-ink transition-colors">What is Pace?</a>
+                )}
+            </div>
 
             <Sheet isOpen={confirmDialog === 'clear'} onClose={() => setConfirmDialog(null)} title="Clear entries, budgets and goals?">
                 <div className="p-5 space-y-4">
