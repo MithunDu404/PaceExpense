@@ -56,7 +56,7 @@ Both builds share every screen. The data layer is one interface with two impleme
 - **The server holds no database password.** The voice agent's server calls SQL functions as Neon's `anonymous` role; each one checks the agent key itself. A write applies fully or not at all and logs every row before and after, which is what powers undo.
 - **Changes are all-or-nothing.** Restoring a backup, importing a statement or deleting a category and moving its entries is one data-layer call, in one transaction.
 - **Fast with years of entries.** Nothing parses dates or builds formatters once per entry; long lists defer their work while you type; the sheets that need Zod or the AI code load only when opened.
-- **Tested end to end.** 225 Vitest tests cover the money maths, budgets, the parser, backups and the voice agent's server, which runs against `db/schema.sql` on an in-memory Postgres (PGlite). Playwright drives the offline build, including the ways data could be lost. GitHub Actions runs lint, typecheck, both test suites and both builds on every push to `main` and every pull request.
+- **Tested end to end.** 236 Vitest tests cover the money maths, budgets, the parser, backups and the voice agent's server, which runs against `db/schema.sql` on an in-memory Postgres (PGlite). Playwright drives the offline build, including the ways data could be lost. GitHub Actions runs lint, typecheck, both test suites and both builds on every push to `main` and every pull request.
 
 ## Tech stack
 

@@ -44,3 +44,6 @@ coverage
 
 # Landing page screenshot captures (converted to landing/assets/shots)
 landing/tools/out
+
+# Launch film: its source and renders stay on this computer
+/video/
